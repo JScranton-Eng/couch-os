@@ -10,7 +10,3 @@ com.moonlight_stream.Moonlight
 # RetroDECK: all-in-one retro emulation (NES through PS2/GameCube era).
 # Runs well up through GameCube/PS2/Wii era on the M4000.
 net.retrodeck.retrodeck
-
-# PCSX2: standalone PlayStation 2 emulator.
-# Needs a PS2 BIOS dumped from your own console (Settings > BIOS in PCSX2).
-net.pcsx2.PCSX2

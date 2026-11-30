@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# Opens Steam in Big Picture mode when you log in, so the box behaves like a
+# console. Turn it off with "couch-os console off".
+[[ -f "$HOME/.config/couch-os/console-off" ]] && exit 0
+
+# Give the desktop a moment to finish loading
+sleep 3
+
+exec /usr/bin/bazzite-steam steam://open/bigpicture

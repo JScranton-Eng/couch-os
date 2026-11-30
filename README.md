@@ -1,39 +1,41 @@
 # CouchOS
 
-A Steam Machine style gaming OS for a Lenovo ThinkCentre M710q (or any small Intel/AMD PC).
+A Steam Machine style gaming OS for a Xeon workstation with an NVIDIA Quadro M4000.
 
-It boots straight into Steam's console interface (Game Mode), just like SteamOS on the Steam Deck and Steam Machine. Desktop Mode (KDE Plasma) is one menu click away, and updates are atomic with automatic rollback. It's built on [Bazzite](https://bazzite.gg) (Deck edition), the open-source SteamOS clone. Your own changes sit on top, and GitHub rebuilds the image every day.
+It logs in automatically and opens Steam **Big Picture** at startup, so it boots straight into a controller-friendly TV interface like a console. Exit Big Picture and you're on a full KDE Plasma desktop. Updates are atomic with automatic rollback. It's built on [Bazzite](https://bazzite.gg) (NVIDIA desktop edition), the open-source SteamOS alternative. Your own changes sit on top, and GitHub rebuilds the image every day.
 
 ```
 SteamOS (Valve)                 CouchOS (yours)
 -----------------------         ------------------------------------
 Arch Linux base                 Fedora Atomic base (via Bazzite)
-gamescope + Steam Game Mode     gamescope + Steam Game Mode  (same)
-KDE Plasma Desktop Mode         KDE Plasma Desktop Mode      (same)
+Steam Gaming Mode at boot       Auto-login + Steam Big Picture at boot
+KDE Plasma Desktop Mode         KDE Plasma desktop           (same)
 Proton for Windows games        Proton for Windows games     (same)
 A/B image updates               bootc image updates + rollback
 Valve builds it                 GitHub Actions builds it daily from this repo
 ```
 
+**Why Big Picture instead of Steam Gaming Mode?** Bazzite's Gaming Mode needs an NVIDIA card from the Turing generation or newer (GTX 16 / RTX). The M4000 is Maxwell (2015), so CouchOS uses the `bazzite-nvidia` base, which ships NVIDIA's long-term 580 driver, the last branch that supports Maxwell. NVIDIA plans quarterly security updates for that branch through 2028.
+
 ---
 
-## What to expect on the M710q
+## Hardware
 
-The M710q has **Intel HD 630 integrated graphics** and no slot for a graphics card. That's far below a real Steam Machine or a Steam Deck, so pick games to match:
+| Part | Notes |
+|---|---|
+| **GPU: Quadro M4000 (8 GB)** | Roughly GTX 970-class. **DisplayPort outputs only**, so use a DisplayPort-to-HDMI adapter or cable for a TV (an *active* one for 4K 60 Hz). |
+| **RAM: 32 GB DDR4-2400** | Plenty. **Check it matches the workstation:** many Xeon workstations only accept *registered ECC* RAM, and the wrong type won't boot. One stick works; it just runs single-channel. |
+| **SSD: 1 TB WD Blue** | Install target. Installing erases it completely. |
+| **Network** | Wired ethernet recommended, especially for Moonlight streaming. |
 
-| Works well | Playable with tuning | Not realistic |
+### What to expect
+
+| Runs well | Playable with tuning | Not realistic |
 |---|---|---|
-| Indie and 2D games (Hades, Stardew, Celeste, Vampire Survivors) | Older 3D games (2010–2016 era) at 720p, low settings | Recent AAA games running locally |
-| Retro emulation up through GameCube/PS2 era (RetroDECK) | Lighter esports titles | Games with Linux-blocked anti-cheat (some competitive shooters) |
-| **Streaming from a stronger PC with Moonlight** (any game) | | |
+| Indie, 2D and older 3D games at 1080p | Games up to ~2020 at 1080p low–medium | Newest AAA games, ray tracing |
+| Retro emulation through GameCube/PS2/Wii era (RetroDECK) | Esports titles (CS2, Rocket League, etc.) | Games with Linux-blocked anti-cheat (some competitive shooters) |
 
-**Streaming is how you play big games on this box.** Run Sunshine (free) on a gaming PC, and CouchOS's preinstalled Moonlight app plays anything that PC can run, on your TV, over wired ethernet.
-
-### Cheap hardware upgrades that matter
-
-1. **RAM: use two sticks (2× 8 GB DDR4 SO-DIMM).** Integrated graphics share system memory, and dual-channel roughly doubles the GPU's memory bandwidth. A single stick is the most common reason these boxes game poorly.
-2. **The 520 GB SSD:** the M710q takes an M.2 2280 NVMe drive *or* a 2.5" SATA drive. Either works.
-3. **Use wired ethernet** if you plan to stream with Moonlight.
+For big new releases, **Moonlight** (preinstalled) can stream from a stronger gaming PC running Sunshine.
 
 ---
 
@@ -41,39 +43,39 @@ The M710q has **Intel HD 630 integrated graphics** and no slot for a graphics ca
 
 This repo is already set up at https://github.com/JScranton-Eng/couch-os.
 
-- **Build:** **Actions → Build container image** builds the OS and publishes it to `ghcr.io/jscranton-eng/couch-os:latest`. It runs every day on its own (picking up the latest Bazzite, Steam, Mesa drivers and kernel) and whenever you change a file. To run it now, open that workflow and click **Run workflow**. A build takes about 20–40 minutes.
-- **Image visibility:** the OS image is **private**. The M710q logs in with a read-only key to download it (set up in Part 2, Step 5). Private container images are currently free on GitHub. If you ever want to skip the key, make it public: your GitHub profile → **Packages → couch-os → Package settings → Change visibility → Public**.
+- **Build:** **Actions → Build container image** builds the OS and publishes it to `ghcr.io/jscranton-eng/couch-os:latest`. It runs every day on its own (picking up the latest Bazzite, Steam, drivers and kernel) and whenever you change a file. To run it now, open that workflow and click **Run workflow**.
+- **Image visibility:** the OS image is **private**. The workstation logs in with a read-only key to download it (set up in Part 2, Step 5). Private container images are currently free on GitHub. If you ever want to skip the key, make it public: your GitHub profile → **Packages → couch-os → Package settings → Change visibility → Public**.
 
 ---
 
-## Part 2: Install on the M710q
+## Part 2: Install on the workstation
 
-You need the M710q (with at least 8 GB of RAM, or the installer can fail), the 520 GB SSD installed in it, a 16 GB+ USB 3.0 stick, a TV or monitor, a keyboard, and ideally a controller.
+You need the workstation, the 1 TB SSD installed in it, a **16 GB or larger USB 3.0 stick** (bigger is fine; flashing erases the whole stick), a TV or monitor, a keyboard, and ideally a controller.
 
-> ⚠️ **Installing erases the 520 GB SSD completely.**
+> ⚠️ **Installing erases the 1 TB SSD completely.** If any other drives are in the workstation, unplug them during the install so you can't pick the wrong one.
 
 ### Step 1: BIOS settings
-Power on and tap **F1** to enter the BIOS.
-- **Security → Secure Boot → Disabled.** This is simplest. You can turn it back on later; see "Secure Boot" below.
-- **Startup:** make sure boot mode is **UEFI** (not Legacy/CSM).
-- Save and exit with **F10**.
+Enter the BIOS (usually **F2** on Dell, **F10** on HP, **F1** on Lenovo):
+- **Secure Boot → Disabled.** Simplest with NVIDIA drivers; see "Secure Boot" below to turn it back on later.
+- **Boot mode: UEFI** (not Legacy/CSM).
 
 ### Step 2: Make the installer USB
-1. Go to **bazzite.gg** and pick: **Desktop / HTPC** → GPU **Intel** → **Steam Gaming Mode: Yes**. That downloads the *Bazzite Deck* installer, which is the base CouchOS is built on.
+1. Download the installer: **https://download.bazzite.gg/bazzite-nvidia-stable-live-amd64.iso**
+   (This is what bazzite.gg's picker gives for **Desktop → NVIDIA → GTX (older cards) → KDE Plasma → Steam Gaming Mode: No**.)
 2. Flash it to the USB stick with **Fedora Media Writer**, **balenaEtcher**, or **Rufus** (in Rufus, choose *DD image mode* if it asks).
 
 ### Step 3: Install
-1. Plug in the USB stick, power on and tap **F12** for the boot menu. Pick the USB stick.
-2. In the installer, select the **520 GB SSD** as the destination, choose to **reclaim/erase all space**, and create your user account and password.
-3. Install, then reboot and remove the USB stick when the screen goes black.
+1. Plug in the USB stick, power on, and open the one-time boot menu (usually **F12** on Dell/Lenovo, **F9** on HP). Pick the USB stick.
+2. In the installer, select the **1 TB SSD**, choose to **erase/use all space**, and create your user account and password.
+3. Install, then reboot and remove the USB stick.
 4. If a blue **MokManager** screen appears, choose **Continue boot** (Secure Boot is off).
 
 ### Step 4: First boot
-It boots straight into Steam's console interface. Connect to the network, sign in to Steam, and let it finish updating.
+It boots to the KDE desktop. Connect to the network and let it finish any first-time setup.
 
 ### Step 5: Switch it to CouchOS
 1. **Create a read-only download key** (any computer): on GitHub go to **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**. Check **only `read:packages`**, pick a long expiration (or none), generate it, and copy it. Don't share it or save it in this repo.
-2. On the M710q, press the **Steam** button → **Power → Switch to Desktop**, and open **Konsole** (the terminal).
+2. On the workstation, open **Konsole** (the terminal).
 3. Save the key so the system can download your private image, now and for every future update. Paste the key when it asks for a password:
    ```bash
    sudo mkdir -p /etc/ostree
@@ -88,26 +90,24 @@ It boots straight into Steam's console interface. Connect to the network, sign i
    ```bash
    systemctl reboot
    ```
-6. After the reboot, check it in Desktop Mode:
+6. It now logs in by itself and opens Steam Big Picture. Sign in to Steam with your controller. To confirm the version, exit Big Picture, open Konsole and run:
    ```bash
    couch-os status
    ```
-   It should say **CouchOS (Bazzite Deck base)**. Moonlight and RetroDECK install by themselves in the background within a few minutes of going online.
+   It should say **CouchOS (Bazzite NVIDIA base)**. Moonlight and RetroDECK install by themselves in the background within a few minutes of going online.
 
 From now on the box updates from **your** image.
 
 ### Optional: your own installer ISO
-If you'd rather have a one-step CouchOS installer (handy for setting up a second box), go to **Actions → Build disk images → Run workflow**. When it finishes, download the ISO from the run's **Artifacts** section and flash it the same way. Installs from it update from your image automatically.
+If you'd rather have a one-step CouchOS installer (handy for a second box), go to **Actions → Build disk images → Run workflow**. When it finishes, download the ISO from the run's **Artifacts** section and flash it the same way. Installs from it update from your image once you've added the read-only key (Step 5, items 1–3).
 
 ---
 
-## Recommended Steam settings for Intel HD 630
+## Recommended Steam settings for the M4000
 
-In Game Mode, press the **⋯ (Quick Access)** button → **Performance** while a game is running:
-- **Framerate limit:** 30 or 40 FPS gives a smoother, steadier picture than an unstable 45–60.
-- **Scaling filter: FSR**, with the game set to 720p. You get a sharper image at much lower cost than native 1080p.
-
-In **Settings → Display**, set the output resolution to **1080p** even on a 4K TV. 4K output alone costs this GPU noticeable performance.
+- In **Big Picture → Settings → Display**, use **1080p** output even on a 4K TV.
+- In each game, start at **1080p, medium** settings and turn things up or down from there. Use FSR (if the game offers it) for heavier games.
+- A **framerate cap** of 60 (or 30–40 in heavy games) keeps things smooth. Use the game's own setting or MangoHud.
 
 ---
 
@@ -118,11 +118,14 @@ In **Settings → Display**, set the output resolution to **1080p** even on a 4K
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
-| Desktop Mode | Steam button → Power → Switch to Desktop |
-| Back to Game Mode | Double-click **Return to Gaming Mode** on the desktop |
-| See GPU load | `couch-os gpu` |
-| Check video decoding for streaming | `couch-os video-check` |
-| More Bazzite tools | `ujust` (e.g. `ujust setup-decky` for Decky Loader plugins) |
+| Get to the desktop | Exit Big Picture (Steam button → Power → Exit Big Picture) |
+| Back to Big Picture | Open Steam and click the Big Picture icon, or reboot |
+| Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
+| See GPU load and temperature | `couch-os gpu` |
+| Check the NVIDIA driver | `couch-os driver` |
+| More Bazzite tools | `ujust` |
+
+Auto-login means anyone who turns the box on is logged in. That's normal for a console, but turn it off with `couch-os console off` if that matters to you.
 
 ---
 
@@ -136,7 +139,7 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 | System packages (Fedora RPMs) | `build_files/build.sh`: add to the `dnf5 install` line |
 | Any file you want baked into the OS | Put it under `system_files/` at the same path it should have on the system (e.g. `system_files/etc/...`) |
 | OS name | `OS_NAME=` in `build_files/build.sh` |
-| Base image (e.g. a future PC with an NVIDIA card) | `FROM` line in `Containerfile` → `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
+| Base image (e.g. a future RTX card, for Steam Gaming Mode) | `FROM` line in `Containerfile` → `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
 
 Bazzite's own docs cover the base system in depth: https://docs.bazzite.gg
 
@@ -144,7 +147,7 @@ Bazzite's own docs cover the base system in depth: https://docs.bazzite.gg
 
 ## Secure Boot (optional)
 
-To turn Secure Boot back on, open a terminal in Desktop Mode and run `ujust enroll-secure-boot-key`. Enter `universalblue` if prompted for a password, then reboot. On the blue MokManager screen choose **Enroll MOK** and enter `universalblue` again. Then turn Secure Boot back on in the BIOS (F1).
+To turn Secure Boot back on, open a terminal and run `ujust enroll-secure-boot-key`. Enter `universalblue` if prompted for a password, then reboot. On the blue MokManager screen choose **Enroll MOK** and enter `universalblue` again. Then turn Secure Boot back on in the BIOS.
 
 ---
 
@@ -156,8 +159,11 @@ build_files/build.sh               Branding, packages, services
 system_files/                      Files copied into the OS
   usr/bin/couch-os                 Helper command
   usr/share/couch-os/flatpaks      Default app list
-  usr/libexec/couch-os-firstboot-apps
-  usr/lib/systemd/system/couch-os-firstboot-apps.service
+  usr/libexec/couch-os-firstboot-apps    First-boot app installer
+  usr/libexec/couch-os-autologin         Console-mode auto-login
+  usr/libexec/couch-os-bigpicture        Opens Big Picture at login
+  etc/xdg/autostart/couch-os-bigpicture.desktop
+  usr/lib/systemd/system/couch-os-*.service
 disk_config/iso.toml               Installer ISO settings
 .github/workflows/build.yml        Daily image build → ghcr.io
 .github/workflows/build-disk.yml   Optional installer ISO build

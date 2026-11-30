@@ -1,0 +1,14 @@
+[Unit]
+Description=CouchOS: install default apps from Flathub
+Wants=network-online.target
+After=network-online.target bazzite-flatpak-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-firstboot-apps
+# No internet yet? Try again in a minute instead of giving up.
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,49 @@
+#!/usr/bin/bash
+# Installs the Flathub apps listed in /usr/share/couch-os/flatpaks.
+# Runs again only when that list changes (tracked by a checksum).
+set -euo pipefail
+
+LIST="/usr/share/couch-os/flatpaks"
+STATE_DIR="/var/lib/couch-os"
+STAMP="${STATE_DIR}/flatpaks.sha256"
+
+[[ -f "$LIST" ]] || exit 0
+mkdir -p "$STATE_DIR"
+
+CURRENT_HASH=$(sha256sum "$LIST" | cut -d ' ' -f 1)
+if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$CURRENT_HASH" ]]; then
+    echo "CouchOS apps already installed for this list. Nothing to do."
+    exit 0
+fi
+
+# Wait for Flathub to be reachable (up to ~2 minutes)
+for _ in $(seq 1 24); do
+    if curl -fsS --max-time 5 https://flathub.org >/dev/null 2>&1; then
+        break
+    fi
+    sleep 5
+done
+
+flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+mapfile -t APPS < <(grep -vE '^\s*(#|$)' "$LIST" | awk '{print $1}')
+
+FAILED=0
+for app in "${APPS[@]}"; do
+    if flatpak info --system "$app" >/dev/null 2>&1; then
+        echo "Already installed: $app"
+        continue
+    fi
+    echo "Installing: $app"
+    if ! flatpak install --system --noninteractive --assumeyes flathub "$app"; then
+        echo "Failed to install $app" >&2
+        FAILED=1
+    fi
+done
+
+if [[ $FAILED -eq 0 ]]; then
+    echo "$CURRENT_HASH" > "$STAMP"
+else
+    # Non-zero exit makes systemd retry later
+    exit 1
+fi

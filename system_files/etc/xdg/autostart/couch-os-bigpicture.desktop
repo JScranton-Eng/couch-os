@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=CouchOS Big Picture
+Comment=Open Steam Big Picture at login (console mode)
+Exec=/usr/libexec/couch-os-bigpicture
+X-KDE-autostart-phase=2
+NoDisplay=true

@@ -94,7 +94,7 @@ It boots to the KDE desktop. Connect to the network and let it finish any first-
    ```bash
    couch-os status
    ```
-   It should say **CouchOS (Bazzite NVIDIA base)**. Moonlight and RetroDECK install by themselves in the background within a few minutes of going online.
+   It should say **CouchOS (Bazzite NVIDIA base)**. Google Chrome, Moonlight and RetroDECK install by themselves in the background within a few minutes of going online, and Firefox is removed. Chrome is the default web browser.
 
 From now on the box updates from **your** image.
 
@@ -135,7 +135,8 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 
 | What | Where |
 |---|---|
-| Apps installed automatically (Flathub) | `system_files/usr/share/couch-os/flatpaks`: one app ID per line |
+| Apps installed automatically (Flathub) | `system_files/usr/share/couch-os/flatpaks`: one app ID per line; put `-` in front of an ID to remove that app |
+| Default web browser | `build_files/build.sh`, section 4 (currently Google Chrome) |
 | System packages (Fedora RPMs) | `build_files/build.sh`: add to the `dnf5 install` line |
 | Any file you want baked into the OS | Put it under `system_files/` at the same path it should have on the system (e.g. `system_files/etc/...`) |
 | OS name | `OS_NAME=` in `build_files/build.sh` |

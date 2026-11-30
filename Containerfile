@@ -1,20 +1,22 @@
-# CouchOS: a Steam Machine style OS for small-form-factor PCs
-# (built for a Lenovo ThinkCentre M710q with Intel HD 630 graphics)
+# CouchOS: a Steam Machine style OS
+# (built for a Xeon workstation with an NVIDIA Quadro M4000)
 
 # Build context: scripts and config files, kept out of the final image
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 
-# Base image: Bazzite "Deck" edition
-#  - Boots straight into Steam Game Mode (gamescope), just like SteamOS
-#  - KDE Plasma "Desktop Mode" one click away
+# Base image: Bazzite desktop edition (KDE Plasma) with NVIDIA drivers
+#  - "bazzite-nvidia" ships NVIDIA's long-term 580 driver branch, the last one
+#    that supports Maxwell/Pascal cards like the Quadro M4000
 #  - Immutable, atomic updates with rollback
-#  - Mesa drivers for Intel/AMD graphics (correct choice for the M710q's Intel iGPU)
+#  - Steam Gaming Mode needs a Turing (GTX 16 / RTX) or newer NVIDIA card, so
+#    CouchOS logs in automatically and opens Steam Big Picture instead
 #
-# If you ever move to a PC with an NVIDIA card, change this to:
+# If you ever move to an RTX card, you can switch to Steam Gaming Mode with:
 #   FROM ghcr.io/ublue-os/bazzite-deck-nvidia:stable
-FROM ghcr.io/ublue-os/bazzite-deck:stable
+# and drop the autologin/Big Picture pieces in build.sh.
+FROM ghcr.io/ublue-os/bazzite-nvidia:stable
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \

@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# CouchOS helper: run "couch-os help" from a terminal in Desktop Mode.
+# CouchOS helper: run "couch-os help" from a terminal.
 set -euo pipefail
 
 cmd="${1:-help}"
@@ -25,22 +25,44 @@ case "$cmd" in
         journalctl -u couch-os-firstboot-apps.service -n 20 --no-pager
         ;;
     gpu)
-        echo "Live Intel GPU load (press q to quit)"
-        sudo intel_gpu_top
+        echo "Live GPU load, temperature and memory (press q to quit)"
+        nvtop
         ;;
-    video-check)
-        echo "Hardware video decode support (look for H264/HEVC VLD entries):"
-        vainfo 2>/dev/null | grep -E "Driver version|VAProfile(H264|HEVC|VP9)" || vainfo
+    driver)
+        nvidia-smi
+        ;;
+    console)
+        case "${2:-}" in
+            off)
+                sudo mkdir -p /etc/couch-os
+                sudo touch /etc/couch-os/autologin-off
+                sudo /usr/libexec/couch-os-autologin
+                mkdir -p "$HOME/.config/couch-os"
+                touch "$HOME/.config/couch-os/console-off"
+                echo "Console mode off: normal login screen, no Big Picture at startup."
+                ;;
+            on)
+                sudo rm -f /etc/couch-os/autologin-off
+                sudo /usr/libexec/couch-os-autologin
+                rm -f "$HOME/.config/couch-os/console-off"
+                echo "Console mode on: logs in automatically and opens Big Picture at startup."
+                ;;
+            *)
+                echo "Usage: couch-os console on|off"
+                ;;
+        esac
         ;;
     help|*)
         cat <<'EOF'
 CouchOS commands:
-  couch-os status       Show which image is running and which is staged
-  couch-os update       Download the newest build now (applies on reboot)
-  couch-os rollback     Go back to the previous build (if an update broke something)
-  couch-os apps         Re-run the default app installer
-  couch-os gpu          Live GPU usage monitor
-  couch-os video-check  Confirm hardware video decoding works (for Moonlight)
+  couch-os status         Show which image is running and which is staged
+  couch-os update         Download the newest build now (applies on reboot)
+  couch-os rollback       Go back to the previous build (if an update broke something)
+  couch-os apps           Re-run the default app installer
+  couch-os gpu            Live GPU monitor (nvtop)
+  couch-os driver         Show the NVIDIA driver and GPU status (nvidia-smi)
+  couch-os console off    Normal login screen, no Big Picture at startup
+  couch-os console on     Auto-login straight into Big Picture (default)
 EOF
         ;;
 esac

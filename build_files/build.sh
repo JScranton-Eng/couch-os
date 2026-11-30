@@ -22,7 +22,18 @@ sed -i "s/^PRETTY_NAME=.*/PRETTY_NAME=\"${OS_NAME} (Bazzite NVIDIA base)\"/" /us
 dnf5 install -y --skip-unavailable \
     nvtop
 
-### 4. Services
+### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
+# Bazzite already keeps its defaults in /etc/xdg/mimeapps.list; add ours to it.
+MIMEAPPS=/etc/xdg/mimeapps.list
+if [[ ! -f "$MIMEAPPS" ]]; then
+    echo "[Default Applications]" > "$MIMEAPPS"
+fi
+for mime in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
+    sed -i "\|^${mime}=|d" "$MIMEAPPS"
+    sed -i "/^\[Default Applications\]/a ${mime}=com.google.Chrome.desktop" "$MIMEAPPS"
+done
+
+### 5. Services
 # Installs the apps listed in /usr/share/couch-os/flatpaks on first boot
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam

@@ -24,7 +24,7 @@ Valve builds it                 GitHub Actions builds it daily from this repo
 | Part | Notes |
 |---|---|
 | **GPU: Quadro M4000 (8 GB)** | Roughly GTX 970-class. **DisplayPort outputs only**, so use a DisplayPort-to-HDMI adapter or cable for a TV (an *active* one for 4K 60 Hz). |
-| **RAM: 32 GB DDR4-2400** | Plenty. **Check it matches the workstation:** many Xeon workstations only accept *registered ECC* RAM, and the wrong type won't boot. One stick works; it just runs single-channel. |
+| **RAM: 64 GB (4× 16 GB DDR4-2666)** | Plenty, and four sticks run in quad-channel. It may show 2133 or 2400 in the BIOS; the RAM runs at the fastest speed the Xeon supports. |
 | **SSD: 1 TB WD Blue** | Install target. Installing erases it completely. |
 | **Network** | Wired ethernet recommended, especially for Moonlight streaming. |
 

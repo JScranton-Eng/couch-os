@@ -1,5 +1,6 @@
 #!/usr/bin/bash
-# Installs the Flathub apps listed in /usr/share/couch-os/flatpaks.
+# Installs the Flathub apps listed in /usr/share/couch-os/flatpaks,
+# and removes any listed with a leading minus (e.g. -org.mozilla.firefox).
 # Runs again only when that list changes (tracked by a checksum).
 set -euo pipefail
 
@@ -26,9 +27,16 @@ done
 
 flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
-mapfile -t APPS < <(grep -vE '^\s*(#|$)' "$LIST" | awk '{print $1}')
+mapfile -t APPS < <(grep -vE '^\s*(#|$|-)' "$LIST" | awk '{print $1}')
+mapfile -t REMOVE < <(grep -E '^\s*-' "$LIST" | awk '{print $1}' | sed 's/^-//')
 
 FAILED=0
+for app in "${REMOVE[@]}"; do
+    if flatpak info --system "$app" >/dev/null 2>&1; then
+        echo "Removing: $app"
+        flatpak uninstall --system --noninteractive --assumeyes "$app" || FAILED=1
+    fi
+done
 for app in "${APPS[@]}"; do
     if flatpak info --system "$app" >/dev/null 2>&1; then
         echo "Already installed: $app"

@@ -33,7 +33,36 @@ for mime in x-scheme-handler/http x-scheme-handler/https text/html application/x
     sed -i "/^\[Default Applications\]/a ${mime}=com.google.Chrome.desktop" "$MIMEAPPS"
 done
 
-### 5. Services
+### 5. Claude Code (Anthropic's AI coding assistant for the terminal)
+# Installed from Anthropic's official signed dnf repository (stable channel).
+# Updates arrive through the daily CouchOS rebuild.
+CLAUDE_KEY=/etc/pki/rpm-gpg/RPM-GPG-KEY-claude-code
+CLAUDE_FPR="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+curl -fsSL https://downloads.claude.ai/keys/claude-code.asc -o "$CLAUDE_KEY"
+GNUPGHOME="$(mktemp -d)"
+export GNUPGHOME
+# Refuse to continue unless the key is Anthropic's published release key
+if ! gpg --show-keys --with-colons "$CLAUDE_KEY" | grep -q "^fpr:::::::::${CLAUDE_FPR}:"; then
+    echo "Claude Code signing key fingerprint mismatch; aborting." >&2
+    exit 1
+fi
+rpm --import "$CLAUDE_KEY"
+cat > /etc/yum.repos.d/claude-code.repo <<REPO
+[claude-code]
+name=Claude Code
+baseurl=https://downloads.claude.ai/claude-code/rpm/stable
+enabled=1
+gpgcheck=1
+gpgkey=file://${CLAUDE_KEY}
+REPO
+dnf5 install -y claude-code
+# Leave the repo file in place but disabled: the image rebuild handles updates.
+sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/claude-code.repo
+rm -rf "$GNUPGHOME"
+unset GNUPGHOME
+rpm -q claude-code
+
+### 6. Services
 # Installs the apps listed in /usr/share/couch-os/flatpaks on first boot
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam

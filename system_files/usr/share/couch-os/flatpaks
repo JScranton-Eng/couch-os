@@ -1,5 +1,6 @@
 # Apps CouchOS installs automatically on first boot (from Flathub).
 # One Flathub app ID per line. Lines starting with # are ignored.
+# Put a minus in front of an app ID (e.g. -org.example.App) to REMOVE that app.
 # Edit this list, push to GitHub, and the next update installs anything new.
 # Find app IDs at https://flathub.org
 
@@ -10,3 +11,9 @@ com.moonlight_stream.Moonlight
 # RetroDECK: all-in-one retro emulation (NES through PS2/GameCube era).
 # Runs well up through GameCube/PS2/Wii era on the M4000.
 net.retrodeck.retrodeck
+
+# Google Chrome: the default web browser on CouchOS.
+com.google.Chrome
+
+# Remove Firefox (Bazzite's installer adds it; Chrome replaces it).
+-org.mozilla.firefox

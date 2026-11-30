@@ -96,6 +96,8 @@ It boots to the KDE desktop. Connect to the network and let it finish any first-
    ```
    It should say **CouchOS (Bazzite NVIDIA base)**. Google Chrome, Moonlight and RetroDECK install by themselves in the background within a few minutes of going online, and Firefox is removed. Chrome is the default web browser.
 
+   **Claude Code** is built in: open Konsole and run `claude`, then follow the browser prompt to sign in. It needs a paid Claude plan (Pro, Max, Team or Enterprise) or an Anthropic Console account; the free plan doesn't include Claude Code.
+
 From now on the box updates from **your** image.
 
 ### Optional: your own installer ISO
@@ -123,6 +125,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
 | See GPU load and temperature | `couch-os gpu` |
 | Check the NVIDIA driver | `couch-os driver` |
+| Use Claude Code (AI assistant in the terminal) | Open Konsole and run `claude` |
 | More Bazzite tools | `ujust` |
 
 Auto-login means anyone who turns the box on is logged in. That's normal for a console, but turn it off with `couch-os console off` if that matters to you.
@@ -137,6 +140,7 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 |---|---|
 | Apps installed automatically (Flathub) | `system_files/usr/share/couch-os/flatpaks`: one app ID per line; put `-` in front of an ID to remove that app |
 | Default web browser | `build_files/build.sh`, section 4 (currently Google Chrome) |
+| Claude Code release channel | `build_files/build.sh`, section 5: change `rpm/stable` to `rpm/latest` for every release as soon as it ships |
 | System packages (Fedora RPMs) | `build_files/build.sh`: add to the `dnf5 install` line |
 | Any file you want baked into the OS | Put it under `system_files/` at the same path it should have on the system (e.g. `system_files/etc/...`) |
 | OS name | `OS_NAME=` in `build_files/build.sh` |

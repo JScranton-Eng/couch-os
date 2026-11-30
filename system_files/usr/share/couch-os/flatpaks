@@ -1,0 +1,12 @@
+# Apps CouchOS installs automatically on first boot (from Flathub).
+# One Flathub app ID per line. Lines starting with # are ignored.
+# Edit this list, push to GitHub, and the next update installs anything new.
+# Find app IDs at https://flathub.org
+
+# Moonlight: stream games from a stronger gaming PC on your network.
+# The best way to play big modern games on the M710q.
+com.moonlight_stream.Moonlight
+
+# RetroDECK: all-in-one retro emulation (NES through PS2/GameCube era).
+# Older consoles run very well on Intel HD 630 graphics.
+net.retrodeck.retrodeck

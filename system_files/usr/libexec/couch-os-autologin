@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# Console mode: log the main user (the one created in the installer) straight
+# into the desktop at boot, where Steam Big Picture opens automatically.
+# Turn it off with "couch-os console off".
+set -euo pipefail
+
+CONF="/etc/sddm.conf.d/zz-couch-os-autologin.conf"
+OFF_FLAG="/etc/couch-os/autologin-off"
+
+if [[ -f "$OFF_FLAG" ]]; then
+    rm -f "$CONF"
+    exit 0
+fi
+
+USER_NAME="$(getent passwd 1000 | cut -d: -f1 || true)"
+if [[ -z "$USER_NAME" ]]; then
+    echo "No user with UID 1000 yet; skipping autologin."
+    exit 0
+fi
+
+mkdir -p /etc/sddm.conf.d
+cat > "$CONF" <<EOF
+[Autologin]
+User=${USER_NAME}
+Session=plasma.desktop
+EOF

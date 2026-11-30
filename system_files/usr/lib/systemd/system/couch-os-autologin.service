@@ -1,0 +1,11 @@
+[Unit]
+Description=CouchOS: log in automatically (console mode)
+Before=display-manager.service
+After=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-autologin
+
+[Install]
+WantedBy=multi-user.target

@@ -11,10 +11,10 @@ on:
         type: boolean
       platform:
         required: true
+        default: amd64
         type: choice
         options:
           - amd64
-          - arm64
   pull_request:
     branches:
       - main
@@ -36,11 +36,11 @@ concurrency:
 jobs:
   build:
     name: Build disk images
-    runs-on: ${{ inputs.platform == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        disk-type: ["qcow2", "anaconda-iso"]
+        disk-type: ["anaconda-iso"]
     permissions:
       contents: read
       packages: read
@@ -76,6 +76,11 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Point installer at this repo's image
+        run: |
+          sed -i "s|__IMAGE_REF__|${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}|" ./disk_config/iso.toml
+          cat ./disk_config/iso.toml
 
       - name: Build disk images
         id: build

@@ -42,7 +42,7 @@ The M710q has **Intel HD 630 integrated graphics** and no slot for a graphics ca
 This repo is already set up at https://github.com/JScranton-Eng/couch-os.
 
 - **Build:** **Actions → Build container image** builds the OS and publishes it to `ghcr.io/jscranton-eng/couch-os:latest`. It runs every day on its own (picking up the latest Bazzite, Steam, Mesa drivers and kernel) and whenever you change a file. To run it now, open that workflow and click **Run workflow**. A build takes about 20–40 minutes.
-- **Image visibility (one time):** after the first successful build, go to your GitHub profile → **Packages → couch-os → Package settings → Change visibility → Public**, so the M710q can download updates without logging in.
+- **Image visibility:** the OS image is **private**. The M710q logs in with a read-only key to download it (set up in Part 2, Step 5). Private container images are currently free on GitHub. If you ever want to skip the key, make it public: your GitHub profile → **Packages → couch-os → Package settings → Change visibility → Public**.
 
 ---
 
@@ -72,16 +72,23 @@ Power on and tap **F1** to enter the BIOS.
 It boots straight into Steam's console interface. Connect to the network, sign in to Steam, and let it finish updating.
 
 ### Step 5: Switch it to CouchOS
-1. Press the **Steam** button → **Power → Switch to Desktop**.
-2. Open **Konsole** (the terminal) and run, using your GitHub username:
+1. **Create a read-only download key** (any computer): on GitHub go to **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**. Check **only `read:packages`**, pick a long expiration (or none), generate it, and copy it. Don't share it or save it in this repo.
+2. On the M710q, press the **Steam** button → **Power → Switch to Desktop**, and open **Konsole** (the terminal).
+3. Save the key so the system can download your private image, now and for every future update. Paste the key when it asks for a password:
+   ```bash
+   sudo mkdir -p /etc/ostree
+   sudo podman login ghcr.io -u JScranton-Eng --authfile /etc/ostree/auth.json
+   sudo chmod 600 /etc/ostree/auth.json
+   ```
+4. Switch to CouchOS:
    ```bash
    sudo bootc switch ghcr.io/jscranton-eng/couch-os:latest
    ```
-3. When it finishes downloading, reboot:
+5. When it finishes downloading, reboot:
    ```bash
    systemctl reboot
    ```
-4. After the reboot, check it in Desktop Mode:
+6. After the reboot, check it in Desktop Mode:
    ```bash
    couch-os status
    ```
@@ -109,6 +116,7 @@ In **Settings → Display**, set the output resolution to **1080p** even on a 4K
 | Want to... | Do this |
 |---|---|
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
+| Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
 | Desktop Mode | Steam button → Power → Switch to Desktop |
 | Back to Game Mode | Double-click **Return to Gaming Mode** on the desktop |

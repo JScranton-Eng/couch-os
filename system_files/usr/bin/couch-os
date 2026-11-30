@@ -1,0 +1,46 @@
+#!/usr/bin/bash
+# CouchOS helper: run "couch-os help" from a terminal in Desktop Mode.
+set -euo pipefail
+
+cmd="${1:-help}"
+
+case "$cmd" in
+    status)
+        grep PRETTY_NAME /etc/os-release | cut -d '"' -f 2
+        echo
+        sudo bootc status
+        ;;
+    update)
+        echo "Downloading the latest CouchOS image. It applies on the next reboot."
+        sudo bootc upgrade
+        ;;
+    rollback)
+        echo "Switching back to the previous CouchOS image. Reboot to finish."
+        sudo bootc rollback
+        ;;
+    apps)
+        echo "Re-checking the default app list..."
+        sudo rm -f /var/lib/couch-os/flatpaks.sha256
+        sudo systemctl restart couch-os-firstboot-apps.service
+        journalctl -u couch-os-firstboot-apps.service -n 20 --no-pager
+        ;;
+    gpu)
+        echo "Live Intel GPU load (press q to quit)"
+        sudo intel_gpu_top
+        ;;
+    video-check)
+        echo "Hardware video decode support (look for H264/HEVC VLD entries):"
+        vainfo 2>/dev/null | grep -E "Driver version|VAProfile(H264|HEVC|VP9)" || vainfo
+        ;;
+    help|*)
+        cat <<'EOF'
+CouchOS commands:
+  couch-os status       Show which image is running and which is staged
+  couch-os update       Download the newest build now (applies on reboot)
+  couch-os rollback     Go back to the previous build (if an update broke something)
+  couch-os apps         Re-run the default app installer
+  couch-os gpu          Live GPU usage monitor
+  couch-os video-check  Confirm hardware video decoding works (for Moonlight)
+EOF
+        ;;
+esac

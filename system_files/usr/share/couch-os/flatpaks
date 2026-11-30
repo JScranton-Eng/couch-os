@@ -4,9 +4,9 @@
 # Find app IDs at https://flathub.org
 
 # Moonlight: stream games from a stronger gaming PC on your network.
-# The best way to play big modern games on the M710q.
+# Handy for big modern games the M4000 can't run well locally.
 com.moonlight_stream.Moonlight
 
 # RetroDECK: all-in-one retro emulation (NES through PS2/GameCube era).
-# Older consoles run very well on Intel HD 630 graphics.
+# Runs well up through GameCube/PS2/Wii era on the M4000.
 net.retrodeck.retrodeck

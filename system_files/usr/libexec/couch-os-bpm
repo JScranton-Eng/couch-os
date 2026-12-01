@@ -6,7 +6,8 @@ CouchOS: switch between Steam Big Picture and the desktop.
   couch-os-bpm show      Bring Big Picture up (start Steam in it if needed)
   couch-os-bpm hide      Back to the desktop (Big Picture keeps running)
   couch-os-bpm exists    Exit 0 if a Big Picture window is open
-  couch-os-bpm library   Jump to the Big Picture library
+  couch-os-bpm library   Jump to the Big Picture Library (focuses Big Picture,
+                         then presses Menu -> Down -> Select on a virtual keyboard)
 
 Hiding uses KDE's window manager (KWin) to minimise the Big Picture window,
 so switching back is instant and nothing is closed.
@@ -78,12 +79,44 @@ def run_kwin(mode):
         os.unlink(path)
 
 
+def press_keys(sequence):
+    """Type keys on a short-lived virtual keyboard. [(key, pause_after_s), ...]"""
+    from evdev import UInput, ecodes as e
+    keys = [getattr(e, k) for k, _ in sequence]
+    ui = UInput({e.EV_KEY: sorted(set(keys))}, name="CouchOS navigation")
+    try:
+        time.sleep(0.8)                    # let the desktop register the keyboard
+        for code, (_, pause) in zip(keys, sequence):
+            ui.write(e.EV_KEY, code, 1)
+            ui.syn()
+            time.sleep(0.06)
+            ui.write(e.EV_KEY, code, 0)
+            ui.syn()
+            time.sleep(pause)
+    finally:
+        ui.close()
+
+
+def open_library():
+    """Big Picture has no 'start in Library' option on desktops, so navigate
+    the way you would: Esc opens the main menu, Library is right below Home."""
+    if bpm_exists() is not True or not run_kwin("show"):
+        steam_url("steam://open/games")
+        return
+    time.sleep(0.5)
+    try:
+        press_keys([("KEY_ESC", 1.2), ("KEY_DOWN", 0.4), ("KEY_ENTER", 0.1)])
+    except Exception as exc:               # no /dev/uinput access, missing evdev...
+        print(f"Virtual keyboard unavailable ({exc}); using steam://open/games", file=sys.stderr)
+        steam_url("steam://open/games")
+
+
 def main(argv):
     mode = argv[1] if len(argv) > 1 else "toggle"
     if mode == "exists":
         return 0 if bpm_exists() else 1
     if mode == "library":
-        steam_url("steam://open/games")
+        open_library()
         return 0
     if mode not in ("toggle", "show", "hide"):
         print(__doc__.strip())

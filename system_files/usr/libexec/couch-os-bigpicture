@@ -12,12 +12,13 @@ sleep 3
 STEAM_PID=$!
 
 if [[ ! -f "$HOME/.config/couch-os/start-home" ]]; then
-    # Wait for the Big Picture window (up to 90 s), then open the Library
+    # Wait for the Big Picture window (up to 90 s), let the intro movie and
+    # Home screen finish loading, then go to the Library
     for _ in $(seq 1 90); do
         /usr/libexec/couch-os-bpm exists && break
         sleep 1
     done
-    sleep 3
+    sleep "${COUCHOS_LIBRARY_DELAY:-10}"
     /usr/libexec/couch-os-bpm library
 fi
 

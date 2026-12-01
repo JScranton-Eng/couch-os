@@ -15,7 +15,7 @@ Builds:
 Run from the repo root:  python3 branding/generate.py
 """
 import os
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "branding", "source", "couchos-logo.png")
@@ -342,75 +342,177 @@ def ease_out(t):
     return 1 - (1 - t) ** 3
 
 
-def make_intro(path_webm, preview_gif, w=1920, h=1080, fps=30, seconds=5.0):
-    """Steam Big Picture startup movie: couch glows in, words rise, bar fills."""
+# ---- Steam startup movie: an original CouchOS game disc spinning up
+D = 820                     # disc diameter in px at 1080p
+R = D // 2
+
+def disc_mask(scale=4):
+    S = D * scale
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse([0, 0, S - 1, S - 1], fill=255)
+    h = int(S * 0.085)                       # centre hole radius
+    d.ellipse([S / 2 - h, S / 2 - h, S / 2 + h, S / 2 + h], fill=0)
+    return m.resize((D, D), Image.LANCZOS)
+
+def ring(r_out, r_in, fill, scale=4):
+    S = D * scale
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    c = S / 2
+    d.ellipse([c - r_out * scale, c - r_out * scale, c + r_out * scale, c + r_out * scale], fill=255)
+    d.ellipse([c - r_in * scale, c - r_in * scale, c + r_in * scale, c + r_in * scale], fill=0)
+    m = m.resize((D, D), Image.LANCZOS)
+    layer = Image.new("RGBA", (D, D), fill)
+    layer.putalpha(ImageChops.multiply(m, Image.new("L", (D, D), fill[3])))
+    return layer
+
+def base_layer():
+    """Fixed parts: black body, clear inner ring, metal hub, rim."""
+    img = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    body = Image.new("RGBA", (D, D), (9, 9, 14, 255))
+    # gentle radial falloff
+    shade = Image.radial_gradient("L").resize((D, D))
+    body = Image.composite(Image.new("RGBA", (D, D), (4, 4, 7, 255)), body, shade.point(lambda v: v // 2))
+    img.alpha_composite(body)
+    img.alpha_composite(ring(R * 0.30, R * 0.205, (60, 64, 78, 140)))      # clear plastic band
+    img.alpha_composite(ring(R * 0.205, R * 0.17, (150, 155, 168, 255)))   # metal hub
+    img.alpha_composite(ring(R * 0.19, R * 0.18, (225, 228, 235, 255)))    # hub highlight
+    img.alpha_composite(ring(R * 0.172, R * 0.165, (40, 42, 50, 255)))     # hub inner edge
+    img.alpha_composite(ring(R * 0.995, R * 0.975, (120, 124, 140, 160)))  # outer edge
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), disc_mask()))
+    return img
+
+def label_layer():
+    """Rotating artwork: CouchOS logo below the hub, small caption above."""
+    img = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    s = (D * 0.31) / ((TEXT_RIGHT - TEXT_LEFT))   # logo text spans 31% of the disc
+    logo = logo_cutout(s)
+    # screen the logo onto transparent: use its own brightness as alpha
+    rgb = logo.convert("RGB")
+    a = rgb.convert("L").point(lambda v: min(255, int(v * 2.2)))
+    a = ImageChops.multiply(a, logo.getchannel("A"))
+    rgb_layer = rgb.copy(); rgb_layer.putalpha(a)
+    lx = (D - logo.width) // 2
+    couch_top = 268 - CROP[1]                       # couch top inside the cutout (source px)
+    ly = int(D * 0.672) - int(couch_top * s)          # just below the hub's clear ring
+    img.alpha_composite(rgb_layer, (lx, ly))
+    d = ImageDraw.Draw(img)
+    f = font(int(D * 0.045), 600)
+    cap = "GAME DISC"
+    tw = d.textlength(cap, font=f)
+    d.text(((D - tw) / 2, D * 0.25), cap, font=f, fill=(205, 208, 220, 230))
+    bar = bar_frame(1.0, w=int(D * 0.22), h=6, pad=10)
+    img.alpha_composite(bar, ((D - bar.width) // 2, int(D * 0.25 + D * 0.065)))
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), disc_mask()))
+    return img
+
+def sheen_layer():
+    """Fixed reflections: iridescent arcs near the rim + a soft gloss streak."""
+    S = D
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for start, end, col, w in ((200, 245, CYAN, 10), (250, 280, PURPLE, 8), (20, 60, ORANGE, 9),
+                               (100, 125, CYAN, 6), (300, 330, (255, 255, 255), 5)):
+        d.arc([R * 0.06, R * 0.06, S - R * 0.06, S - R * 0.06], start=start, end=end, fill=col + (150,), width=w)
+    img = img.filter(ImageFilter.GaussianBlur(5))
+    gloss = Image.new("L", (S, S), 0)
+    gd = ImageDraw.Draw(gloss)
+    gd.polygon([(S * 0.05, S * 0.35), (S * 0.45, S * 0.0), (S * 0.62, S * 0.0), (S * 0.12, S * 0.55)], fill=38)
+    gloss = gloss.filter(ImageFilter.GaussianBlur(40))
+    white = Image.new("RGBA", (S, S), (255, 255, 255, 0)); white.putalpha(gloss)
+    img.alpha_composite(white)
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), disc_mask()))
+    return img
+
+
+def make_disc_intro(path_webm, preview_gif, w=1920, h=1080, fps=30):
+    """Disc fades in, spins up with motion blur, rim flashes in the brand
+    gradient, fades to black. Original artwork: CouchOS logo only."""
+    import math
     import subprocess
     import tempfile
-    s, logo_xy, bar_xy = layout(w, h)
-    logo = logo_cutout(s)
-    split = round((552 - CROP[1]) * s)              # between couch and words
-    couch = logo.copy()
-    couch.paste((0, 0, 0, 0), (0, split, logo.width, logo.height))
-    words = logo.copy()
-    words.paste((0, 0, 0, 0), (0, 0, logo.width, split))
-    k = s / REF_SCALE
-    frames_dir = tempfile.mkdtemp(prefix="couchos-intro-")
-    n = int(fps * seconds)
+    import numpy as np
+    base, label, sheen = base_layer(), label_layer(), sheen_layer()
+    body = Image.new("RGBA", (D, D), BG + (255,))
+    body.alpha_composite(base)
+    pos = ((w - D) // 2, (h - D) // 2)
+    # brand-gradient rim glow (static)
+    glow = Image.new("RGBA", (D + 160, D + 160), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for i in range(360):
+        col = gradient_color(i / 359)
+        gd.arc([70, 70, D + 89, D + 89], start=i - 90, end=i - 89, fill=col + (255,), width=26)
+    crisp = glow.copy()                         # sharp ring on the disc edge
+    glow = glow.filter(ImageFilter.GaussianBlur(26))
+    crisp = crisp.crop((70, 70, D + 90, D + 90)).resize((D, D), Image.LANCZOS)
+    edge = Image.new("L", (D, D), 0)
+    ImageDraw.Draw(edge).ellipse([2, 2, D - 3, D - 3], outline=255, width=6)
+    crisp.putalpha(ImageChops.multiply(crisp.getchannel("A"), edge))
+    T0, T1, T2, T3 = 1.0, 4.6, 5.0, 5.6        # spin start, top speed, fade start, end
+    WMAX = 2160.0                              # degrees per second at top speed (6 rev/s)
+
+    def angle(t):
+        if t <= T0:
+            return 0.0
+        dur = T1 - T0
+        if t <= T1:
+            u = (t - T0) / dur
+            return WMAX * dur * u ** 3 / 3
+        return WMAX * dur / 3 + WMAX * (t - T1)
+
+    def speed(t):
+        if t <= T0:
+            return 0.0
+        return WMAX * min(1.0, (t - T0) / (T1 - T0)) ** 2
+
+    frames_dir = tempfile.mkdtemp(prefix="couchos-disc-")
+    n = int(T3 * fps)
     small = []
     for i in range(n):
         t = i / fps
-        canvas = Image.new("RGBA", (w, h), BG + (255,))
-        # couch: fade + gentle zoom in (0.4s - 1.5s)
-        a = ease((t - 0.4) / 1.1)
-        if a > 0:
-            z = 0.9 + 0.1 * ease_out((t - 0.4) / 1.3)
-            cw, ch = round(couch.width * z), round(couch.height * z)
-            c = couch.resize((cw, ch), Image.BILINEAR)
-            c.putalpha(c.getchannel("A").point(lambda v, a=a: int(v * a)))
-            cx = logo_xy[0] + (couch.width - cw) // 2
-            cy = logo_xy[1] + (couch.height - ch) // 2
-            canvas.alpha_composite(c, (cx, cy))
-        # words: rise + fade (1.1s - 2.0s)
-        a = ease((t - 1.1) / 0.9)
-        if a > 0:
-            dy = round((1 - ease_out((t - 1.1) / 0.9)) * 40 * k)
-            wl = words.copy()
-            wl.putalpha(wl.getchannel("A").point(lambda v, a=a: int(v * a)))
-            canvas.alpha_composite(wl, (logo_xy[0], logo_xy[1] + dy))
-        # bar: track fades in at 1.6s, fills 1.8s - 3.6s, flash at the end
-        ta = ease((t - 1.6) / 0.4)
-        if ta > 0:
-            fill = ease((t - 1.8) / 1.8)
-            fr = bar_frame(fill)
-            if k != 1:
-                fr = fr.resize((round(fr.width * k), round(fr.height * k)), Image.LANCZOS)
-            fr.putalpha(fr.getchannel("A").point(lambda v, a=ta: int(v * a)))
-            bx, by = bar_xy[0] - round(PAD * k), bar_xy[1] - fr.height // 2
-            canvas.alpha_composite(fr, (bx, by))
-            flash = max(0.0, 1 - abs(t - 3.75) / 0.3) if t > 3.45 else 0
-            if flash > 0:
-                glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-                gd = ImageDraw.Draw(glow)
-                gd.rounded_rectangle([bar_xy[0] - 10, bar_xy[1] - 10, bar_xy[0] + round(BAR_W * k) + 10, bar_xy[1] + 10],
-                                     radius=10, fill=(255, 255, 255, int(160 * flash)))
-                canvas.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
-        # fade out (4.4s - 5.0s)
-        fo = ease((t - 4.4) / 0.6)
-        frame = canvas.convert("RGB")
-        if fo > 0:
-            frame = Image.blend(frame, Image.new("RGB", (w, h), BG), fo)
-        frame.save(os.path.join(frames_dir, f"f{i:04d}.png"))
-        if i % 3 == 0:
-            small.append(frame.resize((640, 360), Image.LANCZOS))
+        a, sweep = angle(t), speed(t) / fps
+        samples = max(1, min(48, int(math.ceil(sweep / 2.5))))
+        acc = np.zeros((D, D, 3), np.float32)
+        for k in range(samples):
+            ak = a - sweep * (k / samples)
+            comp = body.copy()
+            comp.alpha_composite(label.rotate(-ak, resample=Image.BICUBIC))
+            acc += np.asarray(comp.convert("RGB"), np.float32)
+        disc = Image.fromarray((acc / samples).astype(np.uint8)).convert("RGBA")
+        disc.putalpha(disc_mask())
+        disc.alpha_composite(sheen)
+        frame = Image.new("RGBA", (w, h), BG + (255,))
+        flash = max(0.0, 1 - abs(t - 4.85) / 0.45) if t > 4.3 else 0.0
+        if flash > 0:
+            gl = glow.copy()
+            gl.putalpha(gl.getchannel("A").point(lambda v, f=flash: int(v * f)))
+            frame.alpha_composite(gl, (pos[0] - 80, pos[1] - 80))
+        frame.alpha_composite(disc, pos)
+        if flash > 0:
+            frame.alpha_composite(gl, (pos[0] - 80, pos[1] - 80))   # second pass: brighter halo
+            cr = crisp.copy()
+            cr.putalpha(cr.getchannel("A").point(lambda v, f=flash: int(v * f)))
+            frame.alpha_composite(cr, pos)
+        out = frame.convert("RGB")
+        fade = 1.0
+        if t < 0.5:
+            fade = ease(t / 0.5)
+        elif t > T2:
+            fade = 1 - ease((t - T2) / (T3 - T2))
+        if fade < 1:
+            out = Image.blend(Image.new("RGB", (w, h), BG), out, fade)
+        out.save(os.path.join(frames_dir, f"f{i:04d}.png"))
+        if i % 2 == 0:
+            small.append(out.resize((640, 360), Image.LANCZOS))
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps),
                     "-i", os.path.join(frames_dir, "f%04d.png"),
                     "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1",
                     "-pix_fmt", "yuv420p", path_webm], check=True)
-    small[0].save(preview_gif, save_all=True, append_images=small[1:], duration=100, loop=0, optimize=True)
+    small[0].save(preview_gif, save_all=True, append_images=small[1:], duration=66, loop=0, optimize=True)
     for f in os.listdir(frames_dir):
         os.remove(os.path.join(frames_dir, f))
     os.rmdir(frames_dir)
-
 
 def make_login_wallpaper(path, w=3840, h=2160):
     """Login screen: ambient brand glow with a small logo low on the screen,
@@ -484,7 +586,7 @@ def main():
     make_login_wallpaper(os.path.join(WALL, "couchos-login.png"))
     movies = os.path.join(ROOT, "system_files/usr/share/couch-os/movies")
     os.makedirs(movies, exist_ok=True)
-    make_intro(os.path.join(movies, "couchos-intro.webm"), os.path.join(PREVIEW, "intro.gif"))
+    make_disc_intro(os.path.join(movies, "couchos-intro.webm"), os.path.join(PREVIEW, "intro.gif"))
 
     # Previews
     scene(1920, 1080, 0.62, logo=logo, frame=frames[round(0.62 * FRAMES)]).convert("RGB").save(

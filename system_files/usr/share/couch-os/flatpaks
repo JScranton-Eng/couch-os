@@ -39,3 +39,6 @@ tv.kodi.Kodi
 
 # LibreOffice: documents, spreadsheets, homework
 org.libreoffice.LibreOffice
+
+# Raspberry Pi Imager: write Raspberry Pi OS (and others) to SD cards and USB drives
+org.raspberrypi.rpi-imager

@@ -1,0 +1,89 @@
+#!/usr/bin/bash
+# CouchOS system actions, launched from the "CouchOS System" tiles in Steam.
+#   couch-os-action update | restart | shutdown | wifi | bluetooth | remote
+# Text actions open in a full-screen terminal sized for a TV.
+# To cancel a countdown: Steam button -> Exit game.
+set -uo pipefail
+
+ACTION="${1:-}"
+
+# Re-open inside a big full-screen terminal when started from Steam
+in_terminal() {
+    if [[ -z "${COUCHOS_TERM:-}" ]] && command -v konsole >/dev/null; then
+        export COUCHOS_TERM=1
+        exec konsole --separate --fullscreen --hide-menubar --hide-tabbar \
+            --profile /usr/share/konsole/CouchOS.profile -e "$0" "$ACTION"
+    fi
+}
+
+banner() {
+    clear
+    printf '\n\n   \e[1;97m%s\e[0m\n\n' "$1"
+}
+
+countdown() {   # countdown <seconds> <message>
+    local i
+    for ((i = $1; i > 0; i--)); do
+        printf '\r   %s in %d...   (cancel: Steam button -> Exit game) ' "$2" "$i"
+        sleep 1
+    done
+    echo
+}
+
+finish() {      # leave the message up, then close
+    printf '\n   \e[2mThis screen closes in %s seconds.\e[0m\n' "$1"
+    sleep "$1"
+}
+
+case "$ACTION" in
+    wifi)
+        exec systemsettings kcm_networkmanagement
+        ;;
+    bluetooth)
+        exec systemsettings kcm_bluetooth
+        ;;
+    restart)
+        in_terminal
+        banner "Restart CouchOS"
+        countdown 5 "Restarting"
+        systemctl reboot
+        ;;
+    shutdown)
+        in_terminal
+        banner "Shut down CouchOS"
+        countdown 5 "Shutting down"
+        systemctl poweroff
+        ;;
+    update)
+        in_terminal
+        banner "Updating CouchOS (system, apps and drivers)"
+        echo "   This can take a few minutes. Keep playing afterwards; the new"
+        echo "   version is used the next time you restart."
+        echo
+        if [[ -x /usr/libexec/uupd-update ]]; then
+            # Bazzite's own updater (no password needed)
+            /usr/libexec/uupd-update \
+                | jq -r -R --unbuffered 'fromjson? | [(.title, .output, .description) | select(.)] | join(" ")' \
+                | sed 's/^/   /'
+            rc=${PIPESTATUS[0]}
+        else
+            sudo bootc upgrade
+            rc=$?
+        fi
+        echo
+        if [[ $rc -eq 0 ]]; then
+            printf '   \e[1;96mUpdate finished.\e[0m Use the Restart tile to switch to it.\n'
+        else
+            printf '   \e[1;93mThe update did not finish (code %s).\e[0m It will retry automatically later.\n' "$rc"
+        fi
+        finish 20
+        ;;
+    remote)
+        in_terminal
+        exec /usr/bin/couch-os remote setup
+        ;;
+    *)
+        echo "Usage: couch-os-action update|restart|shutdown|wifi|bluetooth|remote" >&2
+        exit 1
+        ;;
+esac

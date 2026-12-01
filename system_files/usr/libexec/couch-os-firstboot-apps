@@ -49,6 +49,11 @@ for app in "${APPS[@]}"; do
     fi
 done
 
+# Let Chrome see game controllers (Xbox Cloud Gaming, GeForce NOW tiles)
+if flatpak info --system com.google.Chrome >/dev/null 2>&1; then
+    flatpak override --system --filesystem=/run/udev:ro com.google.Chrome || FAILED=1
+fi
+
 if [[ $FAILED -eq 0 ]]; then
     echo "$CURRENT_HASH" > "$STAMP"
 else

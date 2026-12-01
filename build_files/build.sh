@@ -11,7 +11,9 @@ chmod 0755 \
     /usr/libexec/couch-os-firstboot-apps \
     /usr/libexec/couch-os-autologin \
     /usr/libexec/couch-os-bigpicture \
-    /usr/libexec/couch-os-steam-library
+    /usr/libexec/couch-os-steam-library \
+    /usr/libexec/couch-os-webapp \
+    /usr/libexec/couch-os-action
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -106,5 +108,8 @@ rm /tmp/initramfs-files.txt
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam
 systemctl enable couch-os-autologin.service
-# Adds Chrome, Moonlight and RetroDECK to the Steam library (per user, at login)
+# Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service
+# Remote access (Tailscale ships with Bazzite but is off by default). It stays
+# idle until you sign in with "couch-os remote setup" or the Remote Access tile.
+systemctl enable tailscaled.service

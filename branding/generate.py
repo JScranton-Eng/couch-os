@@ -168,7 +168,70 @@ def couch_icon(height):
     return out
 
 
-def steam_tile(w, h, name):
+def icon_mask(kind, size):
+    """White-on-black line icon, drawn at 4x and scaled down for smooth edges."""
+    S = size * 4
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    lw = round(S * 0.085)
+    c = S / 2
+    r = S * 0.36
+    box = [c - r, c - r, c + r, c + r]
+    if kind == "shutdown":
+        d.arc(box, start=-50, end=230, fill=255, width=lw)
+        d.line([c, c - r - lw * 0.3, c, c - r * 0.15], fill=255, width=lw)
+        d.ellipse([c - lw / 2, c - r - lw * 0.8, c + lw / 2, c - r + lw * 0.2], fill=255)
+    elif kind == "restart":
+        d.arc(box, start=-60, end=250, fill=255, width=lw)
+        # arrow head at the end of the arc (top right)
+        import math
+        a = math.radians(-60)
+        ex, ey = c + r * math.cos(a), c + r * math.sin(a)
+        L = lw * 2.4
+        d.polygon([(ex + L * 0.95, ey - L * 0.2), (ex - L * 0.55, ey - L * 0.75), (ex - L * 0.15, ey + L * 0.95)], fill=255)
+    elif kind == "update":
+        d.line([c, S * 0.14, c, S * 0.62], fill=255, width=lw)
+        d.polygon([(c - S * 0.2, S * 0.46), (c + S * 0.2, S * 0.46), (c, S * 0.7)], fill=255)
+        d.line([S * 0.18, S * 0.66, S * 0.18, S * 0.84, S * 0.82, S * 0.84, S * 0.82, S * 0.66], fill=255, width=lw, joint="curve")
+    elif kind == "wifi":
+        cy = S * 0.8
+        for rr in (0.62, 0.42, 0.22):
+            R = S * rr
+            d.arc([c - R, cy - R, c + R, cy + R], start=225, end=315, fill=255, width=lw)
+        d.ellipse([c - lw * 0.9, cy - lw * 0.9, c + lw * 0.9, cy + lw * 0.9], fill=255)
+    elif kind == "bluetooth":
+        t, b, x0, x1 = S * 0.12, S * 0.88, S * 0.32, S * 0.68
+        mid = (t + b) / 2
+        d.line([(x0, S * 0.32), (x1, S * 0.68), (c, b), (c, t), (x1, S * 0.32), (x0, S * 0.68)],
+               fill=255, width=lw, joint="curve")
+    elif kind == "remote":
+        d.ellipse(box, outline=255, width=lw)
+        d.ellipse([c - r * 0.45, c - r, c + r * 0.45, c + r], outline=255, width=round(lw * 0.8))
+        d.line([c - r, c, c + r, c], fill=255, width=round(lw * 0.8))
+        d.line([c, c - r, c, c + r], fill=255, width=round(lw * 0.8))
+    return m.resize((size, size), Image.LANCZOS)
+
+
+def gradient_icon(kind, size):
+    mask = icon_mask(kind, size)
+    grad = Image.new("RGB", (size, size))
+    for y in range(size):
+        for x in range(size):
+            grad.putpixel((x, y), gradient_color(min(1, max(0, (x * 0.8 + y * 0.2) / size))))
+    pad = size // 4
+    out = Image.new("RGBA", (size + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
+    glow = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    glow.paste(grad, (pad, pad), mask)
+    glow = glow.filter(ImageFilter.GaussianBlur(size * 0.06))
+    out.alpha_composite(glow)
+    out.alpha_composite(glow)
+    body = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    body.paste(grad, (pad, pad), mask)
+    out.alpha_composite(body)
+    return out
+
+
+def steam_tile(w, h, name, icon_kind=None):
     img = Image.new("RGBA", (w, h), BG + (255,))
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
@@ -178,9 +241,17 @@ def steam_tile(w, h, name):
     img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(min(w, h) * 0.18)))
 
     portrait = h > w
-    icon = couch_icon(round(h * (0.16 if portrait else 0.26)))
-    iy = round(h * (0.24 if portrait else 0.14))
-    img.alpha_composite(icon, ((w - icon.width) // 2, iy))
+    if icon_kind:
+        isz = round(h * (0.17 if portrait else 0.26))
+        icon = gradient_icon(icon_kind, isz)
+        iy = round(h * (0.22 if portrait else 0.12))
+        img.alpha_composite(icon, ((w - icon.width) // 2, iy - isz // 4))
+        icon_h = isz
+    else:
+        icon = couch_icon(round(h * (0.16 if portrait else 0.26)))
+        iy = round(h * (0.24 if portrait else 0.14))
+        img.alpha_composite(icon, ((w - icon.width) // 2, iy))
+        icon_h = icon.height
 
     d = ImageDraw.Draw(img)
     size = round(w * (0.15 if portrait else 0.095))
@@ -189,7 +260,7 @@ def steam_tile(w, h, name):
         size -= 2
         f = font(size, 600)
     tw = d.textlength(name, font=f)
-    ty = iy + icon.height + round(h * (0.08 if portrait else 0.07))
+    ty = iy + icon_h + round(h * (0.08 if portrait else 0.07))
     d.text(((w - tw) / 2, ty), name, font=f, fill=(245, 247, 250))
 
     bw = round(w * (0.5 if portrait else 0.36))
@@ -221,9 +292,21 @@ def main():
     s4k = layout(3840, 2160)[0]
     scene(3840, 2160, None, logo=logo_cutout(s4k)).convert("RGB").save(os.path.join(WALL, "couchos.png"), optimize=True)
 
-    for key, name in (("chrome", "Google Chrome"), ("moonlight", "Moonlight"), ("retrodeck", "RetroDECK")):
-        steam_tile(600, 900, name).save(os.path.join(ART, f"{key}-portrait.png"), optimize=True)
-        steam_tile(920, 430, name).save(os.path.join(ART, f"{key}-landscape.png"), optimize=True)
+    tiles = [("chrome", "Google Chrome", None), ("moonlight", "Moonlight", None),
+             ("retrodeck", "RetroDECK", None), ("youtube", "YouTube", None),
+             ("update", "Update CouchOS", "update"), ("restart", "Restart", "restart"),
+             ("shutdown", "Shut Down", "shutdown"), ("wifi", "Wi-Fi", "wifi"),
+             ("bluetooth", "Bluetooth", "bluetooth"), ("remote", "Remote Access", "remote")]
+    # Couch apps (websites) from system_files/usr/share/couch-os/webapps
+    for line in open(os.path.join(ROOT, "system_files/usr/share/couch-os/webapps"), encoding="utf-8"):
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) == 3 and parts[0] and not parts[0].startswith("#"):
+            tiles.append((parts[0], parts[1], None))
+    for f in os.listdir(ART):
+        os.remove(os.path.join(ART, f))
+    for key, name, icon_kind in tiles:
+        steam_tile(600, 900, name, icon_kind).save(os.path.join(ART, f"{key}-portrait.png"), optimize=True)
+        steam_tile(920, 430, name, icon_kind).save(os.path.join(ART, f"{key}-landscape.png"), optimize=True)
 
     # Previews
     scene(1920, 1080, 0.62, logo=logo, frame=frames[round(0.62 * FRAMES)]).convert("RGB").save(

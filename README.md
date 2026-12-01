@@ -122,14 +122,21 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
 | Get to the desktop | Exit Big Picture (Steam button → Power → Exit Big Picture) |
 | Back to Big Picture | Click **Big Picture** on the taskbar, or reboot |
-| Open Chrome, Moonlight or RetroDECK with a controller | They're in your Steam library (look under Non-Steam or the **CouchOS** collection tag). On the desktop they're pinned to the taskbar |
+| Open Chrome, Moonlight, RetroDECK or YouTube with a controller | They're in your Steam library under the **CouchOS Apps** tag. On the desktop, Chrome, Moonlight and RetroDECK are pinned to the taskbar |
+| Netflix, Disney+, Prime Video, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles in Steam (CouchOS Apps tag). They open full-screen; close with Steam button → Exit game |
+| Update, restart, shut down, Wi-Fi, Bluetooth | **CouchOS System** tiles in Steam. Restart and Shut Down count down 5 seconds; Steam button → Exit game cancels |
+| Reach the box from anywhere (Moonlight away from home, remote help) | **Remote Access** tile, or `couch-os remote setup`. Scan the QR code with your phone and sign in to Tailscale there |
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
 | See GPU load and temperature | `couch-os gpu` |
 | Check the NVIDIA driver | `couch-os driver` |
 | Use Claude Code (AI assistant in the terminal) | Open Konsole and run `claude` |
 | More Bazzite tools | `ujust` |
 
-**Controller-first:** Chrome, Moonlight and RetroDECK are added to each Steam account's library automatically at login, with CouchOS artwork, so you can launch them from Big Picture. Steam's desktop controller layout lets the controller drive the mouse inside them. If you remove one from Steam it stays removed.
+**Controller-first:** CouchOS adds its tiles to each Steam account's library automatically at login, with CouchOS artwork: apps, Couch apps and system tiles. If you remove one from Steam it stays removed. Tiles for apps that are still installing appear at a later login.
+
+**Controller layout for websites:** YouTube (VacuumTube), Xbox Cloud Gaming and GeForce NOW work with a controller as-is. Netflix, Disney+ and Prime Video are point-and-click, so the first time you open one: Steam button → Controller settings → Browse templates → **Web Browser**. Steam remembers it per tile.
+
+**Retro games as their own Steam tiles:** after RetroDECK's first-run setup, open RetroDECK → Configurator → Steam Tools → **Automatic Steam Sync** → Yes. Then mark games as ★ favorites in RetroDECK. When you exit RetroDECK they're added to Steam with cover art and controller layouts (restart Steam to see them). Unfavorite a game to remove it.
 
 Auto-login means anyone who turns the box on is logged in. That's normal for a console, but turn it off with `couch-os console off` if that matters to you.
 
@@ -149,7 +156,8 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 | OS name | `OS_NAME=` in `build_files/build.sh` |
 | Logo, boot screen, wallpaper, Steam artwork | Replace `branding/source/couchos-logo.png`, then run `python3 branding/generate.py` and commit the results |
 | Taskbar pins and wallpaper | `system_files/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/couch-os-desktop-v1.js`. It runs once per user, so save changes under a new name (`-v2.js`) |
-| Apps added to the Steam library | `APPS` list in `system_files/usr/libexec/couch-os-steam-library` |
+| Couch apps (website tiles) | `system_files/usr/share/couch-os/webapps`: one `key \| Name \| web address` per line. Run `python3 branding/generate.py` to make tile art for new ones |
+| App and system tiles in Steam | `APPS` list in `system_files/usr/libexec/couch-os-steam-library` |
 | Base image (e.g. a future RTX card, for Steam Gaming Mode) | `FROM` line in `Containerfile` → `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
 
 Bazzite's own docs cover the base system in depth: https://docs.bazzite.gg
@@ -173,7 +181,11 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-firstboot-apps    First-boot app installer
   usr/libexec/couch-os-autologin         Console-mode auto-login
   usr/libexec/couch-os-bigpicture        Opens Big Picture at login
-  usr/libexec/couch-os-steam-library     Adds CouchOS apps to Steam (controller launch)
+  usr/libexec/couch-os-steam-library     Adds CouchOS tiles to Steam (controller launch)
+  usr/libexec/couch-os-webapp            Opens a Couch app full-screen in Chrome
+  usr/libexec/couch-os-action            System tiles: update, restart, shut down, Wi-Fi...
+  usr/share/couch-os/webapps             Couch apps list
+  usr/share/konsole/CouchOS.*            Big TV-readable terminal for system tiles
   etc/xdg/autostart/couch-os-bigpicture.desktop
   usr/share/applications/couch-os-bigpicture.desktop   "Big Picture" taskbar launcher
   usr/share/plymouth/themes/couchos/     Boot screen (logo + loading bar)

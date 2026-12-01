@@ -11,8 +11,13 @@ case "$cmd" in
         sudo bootc status
         ;;
     update)
-        echo "Downloading the latest CouchOS image. It applies on the next reboot."
-        sudo bootc upgrade
+        echo "Updating CouchOS (system, apps and drivers). It applies on the next reboot."
+        if [[ -x /usr/libexec/uupd-update ]]; then
+            # Bazzite's own updater: same as "ujust update", no password needed
+            /usr/libexec/uupd-update | jq -r -R --unbuffered 'fromjson? | [(.title, .output, .description) | select(.)] | join(" ")'
+        else
+            sudo bootc upgrade
+        fi
         ;;
     rollback)
         echo "Switching back to the previous CouchOS image. Reboot to finish."
@@ -52,17 +57,67 @@ case "$cmd" in
                 ;;
         esac
         ;;
+    remote)
+        # Tailscale: private network so you (or Moonlight) can reach this box
+        # from anywhere. Sign-in happens on your phone or another computer.
+        case "${2:-status}" in
+            setup)
+                if ! systemctl is-active --quiet tailscaled.service; then
+                    echo "Turning on the remote access service..."
+                    sudo systemctl enable --now tailscaled.service
+                fi
+                if tailscale status >/dev/null 2>&1; then
+                    echo
+                    echo "Remote access is on. This box's private address:"
+                    echo
+                    echo "    $(tailscale ip -4 2>/dev/null | head -1)    ($(hostname))"
+                    echo
+                    echo "Use that address in Moonlight (or SSH) from any device signed in"
+                    echo "to the same Tailscale account."
+                else
+                    echo
+                    echo "Scan the QR code with your phone (or open the link) and sign in."
+                    echo "Your password is typed on your phone, not here."
+                    echo
+                    sudo tailscale up --operator="$USER" --qr
+                    echo
+                    echo "Connected. This box's private address: $(tailscale ip -4 2>/dev/null | head -1)"
+                fi
+                if [[ -n "${COUCHOS_TERM:-}" ]]; then
+                    echo; read -r -t 60 -p "Press Enter (or wait) to close." _ || true
+                fi
+                ;;
+            status)
+                if systemctl is-active --quiet tailscaled.service && tailscale status >/dev/null 2>&1; then
+                    echo "Remote access: on   address: $(tailscale ip -4 | head -1)"
+                    tailscale status
+                else
+                    echo "Remote access: not set up. Run: couch-os remote setup"
+                fi
+                ;;
+            off)
+                sudo tailscale down 2>/dev/null || true
+                echo "Remote access paused. Turn it back on with: couch-os remote setup"
+                ;;
+            *)
+                echo "Usage: couch-os remote setup|status|off"
+                ;;
+        esac
+        ;;
     help|*)
         cat <<'EOF'
 CouchOS commands:
   couch-os status         Show which image is running and which is staged
-  couch-os update         Download the newest build now (applies on reboot)
+  couch-os update         Update system, apps and drivers now (applies on reboot)
   couch-os rollback       Go back to the previous build (if an update broke something)
   couch-os apps           Re-run the default app installer
   couch-os gpu            Live GPU monitor (nvtop)
   couch-os driver         Show the NVIDIA driver and GPU status (nvidia-smi)
   couch-os console off    Normal login screen, no Big Picture at startup
   couch-os console on     Auto-login straight into Big Picture (default)
+  couch-os remote setup   Turn on remote access (Tailscale) and sign in with your phone
+  couch-os remote status  Show the remote-access address
+  couch-os remote off     Pause remote access
 EOF
         ;;
 esac

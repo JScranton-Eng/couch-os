@@ -1,0 +1,34 @@
+#!/usr/bin/bash
+# CouchOS: open a "Couch app" (a website from /usr/share/couch-os/webapps)
+# full-screen in Chrome. Launched from the Steam library tiles.
+# Close it with the Steam button -> Exit game.
+set -euo pipefail
+
+KEY="${1:-}"
+LIST=/usr/share/couch-os/webapps
+URL=""
+while IFS='|' read -r key _name url; do
+    key="$(echo "$key" | xargs)"
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    if [[ "$key" == "$KEY" ]]; then
+        URL="$(echo "$url" | xargs)"
+        break
+    fi
+done < "$LIST"
+
+if [[ -z "$URL" ]]; then
+    echo "Unknown Couch app: '$KEY' (see $LIST)" >&2
+    exit 1
+fi
+
+# Each app gets its own Chrome profile: it stays signed in, runs separately
+# from your normal Chrome windows, and Steam can close it cleanly.
+PROFILE="$HOME/.var/app/com.google.Chrome/couch-os-webapps/$KEY"
+mkdir -p "$PROFILE"
+
+exec /usr/bin/flatpak run com.google.Chrome \
+    --user-data-dir="$PROFILE" \
+    --kiosk --start-fullscreen \
+    --no-first-run --no-default-browser-check \
+    --force-device-scale-factor=1.25 \
+    "$URL"

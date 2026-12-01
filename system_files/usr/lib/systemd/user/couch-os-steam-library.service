@@ -1,5 +1,5 @@
 [Unit]
-Description=CouchOS: add CouchOS apps to the Steam library (controller launch from Big Picture)
+Description=CouchOS: add CouchOS tiles to the Steam library (controller launch from Big Picture)
 # Run before the desktop's autostart apps (Steam) so Steam reads the new entries
 PartOf=graphical-session-pre.target
 Before=graphical-session-pre.target xdg-desktop-autostart.target

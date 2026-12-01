@@ -17,3 +17,6 @@ com.google.Chrome
 
 # Remove Firefox (Bazzite's installer adds it; Chrome replaces it).
 -org.mozilla.firefox
+
+# VacuumTube: YouTube's TV interface (the one consoles use), controller-ready.
+rocks.shy.VacuumTube

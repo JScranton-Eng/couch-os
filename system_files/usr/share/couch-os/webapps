@@ -1,0 +1,9 @@
+# "Couch apps": websites CouchOS adds to the Steam library as full-screen tiles.
+# Format:  key | Name shown in Steam | web address
+# Edit this list, push to GitHub, and the next update adds the new tiles.
+# (Removing a line stops new installs getting it; delete an existing tile in Steam.)
+netflix    | Netflix           | https://www.netflix.com
+disney     | Disney+           | https://www.disneyplus.com
+prime      | Prime Video       | https://www.amazon.com/gp/video/storefront
+xcloud     | Xbox Cloud Gaming | https://www.xbox.com/play
+geforcenow | GeForce NOW       | https://play.geforcenow.com

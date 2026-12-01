@@ -1,8 +1,11 @@
 #!/usr/bin/python3
 """
-CouchOS: add the CouchOS apps to every Steam account's library as non-Steam
-games, with CouchOS artwork, so they can be launched from Big Picture with a
-controller.
+CouchOS: add CouchOS tiles to every Steam account's library as non-Steam
+games, with CouchOS artwork, so everything can be done from Big Picture with
+a controller:
+  - apps (Chrome, Moonlight, RetroDECK, YouTube)
+  - Couch apps: websites listed in /usr/share/couch-os/webapps
+  - system tiles (Update, Restart, Shut Down, Wi-Fi, Bluetooth, Remote Access)
 
 - Runs at login, before Steam starts (Steam rewrites shortcuts.vdf on exit).
 - Adds each app once per Steam account. If you remove one in Steam, it stays
@@ -23,14 +26,52 @@ STATE_FILE = os.path.join(HOME, ".config", "couch-os", "steam-library.json")
 ART_DIR = "/usr/share/couch-os/steam-art"
 FLATPAK_DIRS = ["/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/app")]
 
+WEBAPPS_FILE = "/usr/share/couch-os/webapps"
+FLATPAK = "/usr/bin/flatpak"
+WEBAPP = "/usr/libexec/couch-os-webapp"
+ACTION = "/usr/libexec/couch-os-action"
+
+# Tiles CouchOS adds to Steam. "needs" = only add when this is installed:
+# a Flatpak app ID, or an absolute path that must exist.
 APPS = [
-    {"key": "chrome", "name": "Google Chrome", "flatpak": "com.google.Chrome",
-     "args": "--start-maximized"},
-    {"key": "moonlight", "name": "Moonlight", "flatpak": "com.moonlight_stream.Moonlight",
-     "args": ""},
-    {"key": "retrodeck", "name": "RetroDECK", "flatpak": "net.retrodeck.retrodeck",
-     "args": ""},
+    # Apps
+    {"key": "chrome", "name": "Google Chrome", "exe": FLATPAK,
+     "args": "run com.google.Chrome --start-maximized", "needs": "com.google.Chrome", "tag": "CouchOS Apps"},
+    {"key": "moonlight", "name": "Moonlight", "exe": FLATPAK,
+     "args": "run com.moonlight_stream.Moonlight", "needs": "com.moonlight_stream.Moonlight", "tag": "CouchOS Apps"},
+    {"key": "retrodeck", "name": "RetroDECK", "exe": FLATPAK,
+     "args": "run net.retrodeck.retrodeck", "needs": "net.retrodeck.retrodeck", "tag": "CouchOS Apps"},
+    {"key": "youtube", "name": "YouTube", "exe": FLATPAK,
+     "args": "run rocks.shy.VacuumTube", "needs": "rocks.shy.VacuumTube", "tag": "CouchOS Apps"},
+    # System
+    {"key": "update", "name": "Update CouchOS", "exe": ACTION, "args": "update", "tag": "CouchOS System"},
+    {"key": "restart", "name": "Restart", "exe": ACTION, "args": "restart", "tag": "CouchOS System"},
+    {"key": "shutdown", "name": "Shut Down", "exe": ACTION, "args": "shutdown", "tag": "CouchOS System"},
+    {"key": "wifi", "name": "Wi-Fi", "exe": ACTION, "args": "wifi", "tag": "CouchOS System"},
+    {"key": "bluetooth", "name": "Bluetooth", "exe": ACTION, "args": "bluetooth", "tag": "CouchOS System"},
+    {"key": "remote", "name": "Remote Access", "exe": ACTION, "args": "remote",
+     "needs": "/usr/bin/tailscale", "tag": "CouchOS System"},
 ]
+
+
+def load_webapps(path=None):
+    """Couch apps (websites) from /usr/share/couch-os/webapps: key | Name | URL"""
+    out = []
+    try:
+        lines = open(path or WEBAPPS_FILE, encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) != 3 or not parts[0] or not parts[1]:
+            continue
+        out.append({"key": "web-" + parts[0], "art": parts[0], "name": parts[1], "exe": WEBAPP,
+                    "args": parts[0], "needs": "com.google.Chrome", "tag": "CouchOS Apps"})
+    return out
+
 
 # Binary VDF type markers
 T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END = 0, 1, 2, 3, 4, 5, 6, 7, 8
@@ -134,17 +175,16 @@ def signed32(u):
 
 
 def new_entry(app):
-    exe = '"/usr/bin/flatpak"'
+    exe = f'"{app["exe"]}"'
     appid = shortcut_appid(exe, app["name"])
-    opts = f"run {app['flatpak']} {app['args']}".strip()
     fields = [
         (T_INT, "appid", signed32(appid)),
         (T_STR, "AppName", app["name"]),
         (T_STR, "Exe", exe),
-        (T_STR, "StartDir", '"/usr/bin/"'),
+        (T_STR, "StartDir", f'"{os.path.dirname(app["exe"])}/"'),
         (T_STR, "icon", ""),
         (T_STR, "ShortcutPath", ""),
-        (T_STR, "LaunchOptions", opts),
+        (T_STR, "LaunchOptions", app["args"]),
         (T_INT, "IsHidden", 0),
         (T_INT, "AllowDesktopConfig", 1),   # controller works as a mouse in the app
         (T_INT, "AllowOverlay", 1),
@@ -154,9 +194,18 @@ def new_entry(app):
         (T_INT, "DevkitOverrideAppID", 0),
         (T_INT, "LastPlayTime", 0),
         (T_STR, "FlatpakAppID", ""),
-        (T_MAP, "tags", [(T_STR, "0", "CouchOS")]),
+        (T_MAP, "tags", [(T_STR, "0", "CouchOS"), (T_STR, "1", app.get("tag", "CouchOS Apps"))]),
     ]
     return appid, fields
+
+
+def available(app):
+    need = app.get("needs")
+    if not need:
+        return True
+    if need.startswith("/"):
+        return os.path.exists(need)
+    return installed(need)
 
 
 def installed(flatpak_id):
@@ -206,7 +255,7 @@ def main():
 
     for uid, user_dir in steam_userdata_dirs():
         done = set(state.get(uid, []))
-        todo = [a for a in APPS if a["key"] not in done and installed(a["flatpak"])]
+        todo = [a for a in APPS + load_webapps() if a["key"] not in done and available(a)]
         if not todo:
             continue
         path = os.path.join(user_dir, "config", "shortcuts.vdf")
@@ -218,15 +267,16 @@ def main():
             continue
 
         existing_names = {str(field(f, "AppName", "")).lower() for _, _, f in entries}
-        existing_opts = " ".join(str(field(f, "LaunchOptions", "")) for _, _, f in entries)
+        existing_cmds = {(str(field(f, "Exe", "")).strip('"'), str(field(f, "LaunchOptions", "")).strip())
+                         for _, _, f in entries}
         changed = False
         for app in todo:
-            if app["name"].lower() in existing_names or app["flatpak"] in existing_opts:
+            if app["name"].lower() in existing_names or (app["exe"], app["args"]) in existing_cmds:
                 done.add(app["key"])      # already there (added by hand or earlier)
                 continue
             appid, fields = new_entry(app)
             entries.append((T_MAP, str(len(entries)), fields))
-            copy_art(user_dir, appid, app["key"])
+            copy_art(user_dir, appid, app.get("art", app["key"]))
             done.add(app["key"])
             changed = True
             print(f"Added {app['name']} to Steam library for account {uid}")

@@ -20,6 +20,8 @@ import sys
 ROOT = os.environ.get("COUCHOS_BIOS_ROOT", "/sys/class/firmware-attributes/thinklmi")
 ATTRS = os.path.join(ROOT, "attributes")
 CACHE = os.environ.get("COUCHOS_BIOS_CACHE", "/run/couch-os/bios.json")
+SYS = os.environ.get("COUCHOS_SYS", "/sys")
+PROC = os.environ.get("COUCHOS_PROC", "/proc")
 
 # name: BIOS attribute name exactly as the firmware lists it
 # rec:  recommended value for a living-room console (None = your choice)
@@ -70,6 +72,76 @@ ALARM_TIME = "Alarm Time(HH:MM:SS)"
 EXTRA = [ALARM_MODE, ALARM_TIME]
 ALLOWED = {s["name"] for s in SETTINGS} | set(EXTRA)
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$")
+
+
+def hardware():
+    """What's in this PC right now (no root needed). Used to tailor advice."""
+    hw = {"cores": None, "threads": None, "max_ghz": None, "spinning": [], "wired": False,
+          "ethernet": False, "card": False}
+    try:
+        with open(os.path.join(PROC, "cpuinfo")) as fh:
+            cpu = fh.read()
+        threads = re.findall(r"^processor\s*:", cpu, re.M)
+        pairs = set(re.findall(r"^physical id\s*:\s*(\d+)\n(?:.*\n)*?core id\s*:\s*(\d+)", cpu, re.M))
+        hw["threads"] = len(threads) or None
+        hw["cores"] = len(pairs) or hw["threads"]
+    except OSError:
+        pass
+    khz = read(os.path.join(SYS, "devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"))
+    if khz and khz.isdigit():
+        hw["max_ghz"] = round(int(khz) / 1e6, 1)
+    blk = os.path.join(SYS, "block")
+    for dev in sorted(os.listdir(blk)) if os.path.isdir(blk) else []:
+        if dev.startswith(("loop", "zram", "ram", "dm-", "sr", "nbd", "md")):
+            continue
+        if dev.startswith("mmcblk"):
+            hw["card"] = True
+        elif read(os.path.join(blk, dev, "queue/rotational")) == "1" \
+                and read(os.path.join(blk, dev, "removable")) != "1":
+            hw["spinning"].append(dev)
+    net = os.path.join(SYS, "class/net")
+    for dev in sorted(os.listdir(net)) if os.path.isdir(net) else []:
+        d = os.path.join(net, dev)
+        if dev == "lo" or os.path.isdir(os.path.join(d, "wireless")) \
+                or not os.path.exists(os.path.join(d, "device")) or read(os.path.join(d, "type")) != "1":
+            continue
+        hw["ethernet"] = True
+        if read(os.path.join(d, "carrier")) == "1":
+            hw["wired"] = True
+    return hw
+
+
+def effective(setting, hw):
+    """The setting with its recommendation, label and note tailored to this PC."""
+    s = dict(setting)
+    name = s["name"]
+    if name == "Turbo Mode" and hw.get("max_ghz"):
+        s["label"] = f"Turbo Boost (max now {hw['max_ghz']} GHz)"
+        s["note"] = (f"Lets the CPU speed up when a game needs it. Right now it tops out at "
+                     f"{hw['max_ghz']} GHz; with Turbo on that's its highest speed.")
+    elif name == "Hyper-Threading [ALL]" and hw.get("cores"):
+        s["label"] = f"Hyper-Threading ({hw['cores']} cores, {hw['threads']} threads now)"
+        s["note"] = (f"Runs two threads on each of the {hw['cores']} cores. Modern games use them; "
+                     f"with it on you'll see {hw['cores'] * 2} threads.")
+    elif name == "Hard Disk Pre-delay":
+        if hw.get("spinning"):
+            s["rec"] = None
+            s["note"] = (f"You have a spinning hard drive ({', '.join(hw['spinning'])}). Leave this "
+                         "off unless that drive is sometimes missing after power-on.")
+        else:
+            s["note"] = "Extra wait for spinning hard drives. This PC only has SSDs, so it isn't needed."
+    elif name == "Wake on LAN" and not hw.get("wired"):
+        s["rec"] = None
+        s["note"] = ("No network cable is plugged in, and wake from network only works over a "
+                     "cable. Plug one in and this will be recommended." if hw.get("ethernet")
+                     else "This PC has no wired network port, which wake from network needs.")
+    elif name == "Enhanced Power Saving Mode" and not hw.get("wired"):
+        s["rec"] = None
+        s["note"] = ("Only needs to be off for wake from network (needs a network cable) or "
+                     "scheduled power-on, which turns it off for you.")
+    elif name == "Media Card Reader" and hw.get("card"):
+        s["note"] += " A memory card is in it right now."
+    return s
 
 
 def read(path):
@@ -178,14 +250,15 @@ def table():
     if not data.get("available"):
         return "This PC's BIOS doesn't offer settings to Linux."
     rows = []
-    for s in SETTINGS:
+    hw = hardware()
+    for s in (effective(x, hw) for x in SETTINGS):
         v = data["settings"].get(s["name"])
         if not v:
             continue
         cur = v["current"] or "?"
         mark = "" if not s["rec"] else ("  ok" if cur == s["rec"] else f"  -> recommended {s['rec']}")
-        rows.append(f"{s['label']:<32}{cur}{mark}")
-    rows.append(f"{'Scheduled power-on':<32}{alarm_text(data)}")
+        rows.append(f"{s['label']:<44}{cur}{mark}")
+    rows.append(f"{'Scheduled power-on':<44}{alarm_text(data)}")
     if data.get("pending_reboot"):
         rows.append("\nChanges are waiting for a restart.")
     return "\n".join(rows)

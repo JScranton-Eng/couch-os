@@ -688,7 +688,8 @@ class Center(QWidget):
                 run(["systemctl", "reboot", "--firmware-setup"])
             return
         st = data["settings"]
-        shown = [s for s in mod.SETTINGS if s["name"] in st]
+        hw = mod.hardware()
+        shown = [mod.effective(s, hw) for s in mod.SETTINGS if s["name"] in st]
         todo = [(s["name"], s["rec"]) for s in shown
                 if s["rec"] and st[s["name"]]["current"] != s["rec"]
                 and s["rec"] in st[s["name"]]["possible"]]
@@ -725,7 +726,7 @@ class Center(QWidget):
         if kind == "none":
             self.tell("Everything already matches the CouchOS recommendations.")
         elif kind == "all":
-            labels = {s["name"]: s["label"] for s in mod.SETTINGS}
+            labels = {s["name"]: s["label"] for s in shown}
             lines = "\n".join(f"•  {labels[n]}: {v}" for n, v in arg)
             if self.ask(f"Change these BIOS settings?\n\n{lines}\n\nThey take effect at the next restart.",
                         yes="Change"):

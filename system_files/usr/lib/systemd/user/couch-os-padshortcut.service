@@ -1,0 +1,12 @@
+[Unit]
+Description=CouchOS controller shortcut (hold Select + Start: Big Picture <-> desktop)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-padshortcut
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

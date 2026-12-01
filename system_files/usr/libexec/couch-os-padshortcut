@@ -1,0 +1,91 @@
+#!/usr/bin/python3
+"""
+CouchOS controller shortcut: hold SELECT + START for 1 second to switch
+between Steam Big Picture and the desktop (runs couch-os-bpm toggle).
+Xbox: View + Menu. PlayStation: Share/Create + Options. Switch: - and +.
+Turn it off:  systemctl --user disable --now couch-os-padshortcut
+"""
+import os
+import select
+import subprocess
+import time
+
+from evdev import InputDevice, ecodes, list_devices
+
+HOLD = 1.0          # seconds both buttons must be held
+COOLDOWN = 2.0      # ignore repeats (Steam's virtual pad mirrors the real one)
+RESCAN = 3.0        # look for newly connected controllers this often
+ACTION = ["/usr/libexec/couch-os-bpm", "toggle"]
+
+
+class Pad:
+    def __init__(self, dev):
+        self.dev = dev
+        self.select = False
+        self.start = False
+        self.since = None
+        self.fired = False
+
+
+def is_gamepad(dev):
+    keys = dev.capabilities().get(ecodes.EV_KEY, [])
+    return ecodes.BTN_SELECT in keys and ecodes.BTN_START in keys
+
+
+def scan(pads):
+    for path in list_devices():
+        if path in pads:
+            continue
+        try:
+            dev = InputDevice(path)
+        except OSError:
+            continue
+        if is_gamepad(dev):
+            pads[path] = Pad(dev)
+        else:
+            dev.close()
+
+
+def main():
+    pads = {}
+    last_scan = float("-inf")   # scan straight away
+    last_fire = float("-inf")
+    while True:
+        now = time.monotonic()
+        if now - last_scan >= RESCAN:
+            scan(pads)
+            last_scan = now
+        fds = {p.dev.fd: path for path, p in pads.items()}
+        ready = select.select(list(fds), [], [], 0.2)[0] if fds else (time.sleep(0.5) or [])
+        for fd in ready:
+            path = fds[fd]
+            pad = pads[path]
+            try:
+                for ev in pad.dev.read():
+                    if ev.type != ecodes.EV_KEY:
+                        continue
+                    if ev.code == ecodes.BTN_SELECT:
+                        pad.select = ev.value != 0
+                    elif ev.code == ecodes.BTN_START:
+                        pad.start = ev.value != 0
+                    else:
+                        continue
+                    if pad.select and pad.start:
+                        if pad.since is None:
+                            pad.since = time.monotonic()
+                    else:
+                        pad.since = None
+                        pad.fired = False
+            except OSError:          # controller disconnected
+                pads.pop(path, None)
+        now = time.monotonic()
+        for pad in pads.values():
+            if pad.since is not None and not pad.fired and now - pad.since >= HOLD:
+                pad.fired = True
+                if now - last_fire >= COOLDOWN:
+                    last_fire = now
+                    subprocess.Popen(ACTION, start_new_session=True)
+
+
+if __name__ == "__main__":
+    main()

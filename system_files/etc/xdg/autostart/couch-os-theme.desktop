@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CouchOS theme
+Comment=Applies the CouchOS desktop theme once per user
+Exec=/usr/libexec/couch-os-theme
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=1

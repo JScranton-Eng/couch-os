@@ -1,0 +1,102 @@
+#!/usr/bin/python3
+"""
+CouchOS: switch between Steam Big Picture and the desktop.
+
+  couch-os-bpm toggle    In Big Picture -> desktop; on the desktop -> Big Picture
+  couch-os-bpm show      Bring Big Picture up (start Steam in it if needed)
+  couch-os-bpm hide      Back to the desktop (Big Picture keeps running)
+  couch-os-bpm exists    Exit 0 if a Big Picture window is open
+  couch-os-bpm library   Jump to the Big Picture library
+
+Hiding uses KDE's window manager (KWin) to minimise the Big Picture window,
+so switching back is instant and nothing is closed.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+CAPTION = "Steam Big Picture Mode"
+KWIN_TEMPLATE = "/usr/share/couch-os/kwin/bpm.js"
+SCRIPT_NAME = "couchos-bpm"
+
+
+def steam_cmd():
+    return shutil.which("bazzite-steam") or shutil.which("steam") or "steam"
+
+
+def steam_url(url):
+    subprocess.Popen([steam_cmd(), url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def gdbus(*args):
+    return subprocess.run(["gdbus", "call", "--session", *args], capture_output=True, text=True, timeout=5)
+
+
+def steam_running():
+    return subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def bpm_exists():
+    """True/False, or None if KWin couldn't be asked."""
+    try:
+        r = gdbus("--dest", "org.kde.KWin", "--object-path", "/WindowsRunner",
+                  "--method", "org.kde.krunner1.Match", CAPTION)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    return CAPTION.lower() in r.stdout.lower()
+
+
+def run_kwin(mode):
+    src = open(KWIN_TEMPLATE, encoding="utf-8").read().replace("%MODE%", mode)
+    fd, path = tempfile.mkstemp(prefix="couchos-bpm-", suffix=".js")
+    with os.fdopen(fd, "w") as fh:
+        fh.write(src)
+    try:
+        gdbus("--dest", "org.kde.KWin", "--object-path", "/Scripting",
+              "--method", "org.kde.kwin.Scripting.unloadScript", SCRIPT_NAME)
+        r = gdbus("--dest", "org.kde.KWin", "--object-path", "/Scripting",
+                  "--method", "org.kde.kwin.Scripting.loadScript", path, SCRIPT_NAME)
+        m = re.search(r"(-?\d+)", r.stdout)
+        if r.returncode != 0 or not m or int(m.group(1)) < 0:
+            return False
+        gdbus("--dest", "org.kde.KWin", "--object-path", f"/Scripting/Script{m.group(1)}",
+              "--method", "org.kde.kwin.Script.run")
+        time.sleep(0.3)
+        gdbus("--dest", "org.kde.KWin", "--object-path", "/Scripting",
+              "--method", "org.kde.kwin.Scripting.unloadScript", SCRIPT_NAME)
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        os.unlink(path)
+
+
+def main(argv):
+    mode = argv[1] if len(argv) > 1 else "toggle"
+    if mode == "exists":
+        return 0 if bpm_exists() else 1
+    if mode == "library":
+        steam_url("steam://open/games")
+        return 0
+    if mode not in ("toggle", "show", "hide"):
+        print(__doc__.strip())
+        return 2
+
+    if not steam_running() or bpm_exists() is not True:
+        if mode in ("toggle", "show"):
+            steam_url("steam://open/bigpicture")   # starts Steam / opens Big Picture
+        return 0
+    if not run_kwin(mode) and mode in ("toggle", "show"):
+        steam_url("steam://open/bigpicture")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -13,7 +13,10 @@ chmod 0755 \
     /usr/libexec/couch-os-bigpicture \
     /usr/libexec/couch-os-steam-library \
     /usr/libexec/couch-os-webapp \
-    /usr/libexec/couch-os-action
+    /usr/libexec/couch-os-action \
+    /usr/libexec/couch-os-bpm \
+    /usr/libexec/couch-os-padshortcut \
+    /usr/libexec/couch-os-theme
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -24,6 +27,10 @@ sed -i "s/^PRETTY_NAME=.*/PRETTY_NAME=\"${OS_NAME} (Bazzite NVIDIA base)\"/" /us
 #   nvtop -> live GPU load/temperature/VRAM monitor (works with NVIDIA)
 dnf5 install -y --skip-unavailable \
     nvtop
+# Controller shortcut (hold Select + Start) reads gamepads with python-evdev.
+# Not optional: fail the build if it's missing rather than ship a dead shortcut.
+dnf5 install -y python3-evdev
+python3 -c "import evdev"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
 # Bazzite already keeps its defaults in /etc/xdg/mimeapps.list; add ours to it.
@@ -103,13 +110,25 @@ grep -q 'plymouth/themes/couchos/couchos.script' /tmp/initramfs-files.txt
 grep -q 'plymouth/script.so' /tmp/initramfs-files.txt
 rm /tmp/initramfs-files.txt
 
-### 7. Services
+### 7. Login screen wallpaper
+# Bazzite sets the Plasma Login Manager background in this file; point it at ours.
+PLM_DEFAULTS=/usr/lib/plasmalogin/defaults.conf
+if [[ -f "$PLM_DEFAULTS" ]]; then
+    sed -i -E 's#^(Image|PreviewImage)=.*#\1=file:///usr/share/backgrounds/couchos/couchos-login.png#' "$PLM_DEFAULTS"
+    grep -q 'couchos-login.png' "$PLM_DEFAULTS"
+else
+    echo "WARNING: $PLM_DEFAULTS not found; login screen keeps the default wallpaper" >&2
+fi
+
+### 8. Services
 # Installs the apps listed in /usr/share/couch-os/flatpaks on first boot
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam
 systemctl enable couch-os-autologin.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service
+# Controller shortcut: hold Select + Start to switch Big Picture <-> desktop
+systemctl --global enable couch-os-padshortcut.service
 # Remote access (Tailscale ships with Bazzite but is off by default). It stays
 # idle until you sign in with "couch-os remote setup" or the Remote Access tile.
 systemctl enable tailscaled.service

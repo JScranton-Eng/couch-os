@@ -120,11 +120,12 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
-| Get to the desktop | Exit Big Picture (Steam button → Power → Exit Big Picture) |
-| Back to Big Picture | Click **Big Picture** on the taskbar, or reboot |
-| Open Chrome, Moonlight, RetroDECK or YouTube with a controller | They're in your Steam library under the **CouchOS Apps** tag. On the desktop, Chrome, Moonlight and RetroDECK are pinned to the taskbar |
-| Netflix, Disney+, Prime Video, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles in Steam (CouchOS Apps tag). They open full-screen; close with Steam button → Exit game |
-| Update, restart, shut down, Wi-Fi, Bluetooth | **CouchOS System** tiles in Steam. Restart and Shut Down count down 5 seconds; Steam button → Exit game cancels |
+| Get to the desktop | **Hold Select + Start for 1 second** (Xbox: View + Menu; PlayStation: Share + Options). Big Picture keeps running in the background |
+| Back to Big Picture | Hold Select + Start again, or click **Big Picture** on the taskbar |
+| Open Chrome, Moonlight, RetroDECK, YouTube or Spotify with a controller | Library → **Non-Steam** tab in Big Picture. On the desktop, Chrome, Moonlight and RetroDECK are pinned to the taskbar |
+| Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
+| Update, restart, shut down, Wi-Fi, Bluetooth, Family Settings | **System tiles** (Library → Non-Steam). Restart and Shut Down count down 5 seconds; Steam button → Exit game cancels |
+| Big Picture opens on Home instead of the Library | `couch-os console home` (back to Library: `couch-os console library`) |
 | Reach the box from anywhere (Moonlight away from home, remote help) | **Remote Access** tile, or `couch-os remote setup`. Scan the QR code with your phone and sign in to Tailscale there |
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
 | See GPU load and temperature | `couch-os gpu` |
@@ -132,7 +133,13 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Use Claude Code (AI assistant in the terminal) | Open Konsole and run `claude` |
 | More Bazzite tools | `ujust` |
 
-**Controller-first:** CouchOS adds its tiles to each Steam account's library automatically at login, with CouchOS artwork: apps, Couch apps and system tiles. If you remove one from Steam it stays removed. Tiles for apps that are still installing appear at a later login.
+**Controller-first:** CouchOS adds its tiles to each Steam account's library automatically at login, with CouchOS artwork: apps, Couch apps and system tiles. They all appear on the Library's **Non-Steam** tab. If you remove one from Steam it stays removed. Tiles for apps that are still installing appear at a later login.
+
+**Collections (optional, one minute):** Steam keeps collections in its own cloud-synced database, which CouchOS doesn't edit (so it can never scramble yours). To group the tiles: Library → Collections → **New collection** (e.g. "CouchOS Apps" and "CouchOS System"), then on each tile: ☰/options → **Add to collection**.
+
+**Intro video:** CouchOS installs its intro as a Steam startup movie. Pick it once: Big Picture → Settings → **Customization** → Startup Movie → `couchos-intro`. It plays whenever Big Picture starts.
+
+**Family (Steam Families):** Steam Families replaced Family View. Open the **Family Settings** tile (or store.steampowered.com/account/familymanagement), create a Steam family, add your child's Steam account as a *child*, then set what they can play, daily playtime limits, and whether they can use the Store, Community and chat. On the TV, switch accounts from the Big Picture menu. Note: parental controls cover Steam games; the CouchOS website and app tiles are on every account.
 
 **Controller layout for websites:** YouTube (VacuumTube), Xbox Cloud Gaming and GeForce NOW work with a controller as-is. Netflix, Disney+ and Prime Video are point-and-click, so the first time you open one: Steam button → Controller settings → Browse templates → **Web Browser**. Steam remembers it per tile.
 
@@ -156,6 +163,8 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 | OS name | `OS_NAME=` in `build_files/build.sh` |
 | Logo, boot screen, wallpaper, Steam artwork | Replace `branding/source/couchos-logo.png`, then run `python3 branding/generate.py` and commit the results |
 | Taskbar pins and wallpaper | `system_files/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/couch-os-desktop-v1.js`. It runs once per user, so save changes under a new name (`-v2.js`) |
+| Desktop colours | `system_files/usr/share/color-schemes/CouchOS.colors` (or pick another scheme in System Settings → Colors) |
+| Controller shortcut | `system_files/usr/libexec/couch-os-padshortcut` (buttons and hold time). Off: `systemctl --user disable --now couch-os-padshortcut` |
 | Couch apps (website tiles) | `system_files/usr/share/couch-os/webapps`: one `key \| Name \| web address` per line. Run `python3 branding/generate.py` to make tile art for new ones |
 | App and system tiles in Steam | `APPS` list in `system_files/usr/libexec/couch-os-steam-library` |
 | Base image (e.g. a future RTX card, for Steam Gaming Mode) | `FROM` line in `Containerfile` → `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
@@ -186,6 +195,12 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-action            System tiles: update, restart, shut down, Wi-Fi...
   usr/share/couch-os/webapps             Couch apps list
   usr/share/konsole/CouchOS.*            Big TV-readable terminal for system tiles
+  usr/libexec/couch-os-bpm               Big Picture <-> desktop switching
+  usr/libexec/couch-os-padshortcut       Controller shortcut (hold Select + Start)
+  usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture
+  usr/libexec/couch-os-theme             Applies the CouchOS desktop theme once per user
+  usr/share/color-schemes/CouchOS.colors Desktop colour scheme
+  usr/share/couch-os/movies/             Big Picture intro (startup movie)
   etc/xdg/autostart/couch-os-bigpicture.desktop
   usr/share/applications/couch-os-bigpicture.desktop   "Big Picture" taskbar launcher
   usr/share/plymouth/themes/couchos/     Boot screen (logo + loading bar)

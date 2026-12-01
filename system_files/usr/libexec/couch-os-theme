@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# CouchOS desktop theme, applied once per user at login.
+# Change it any time in System Settings; this won't overwrite your choice
+# unless a newer CouchOS theme version ships (THEME_VERSION).
+set -uo pipefail
+
+THEME_VERSION=1
+STAMP="$HOME/.config/couch-os/theme-v${THEME_VERSION}"
+[[ -f "$STAMP" ]] && exit 0
+
+WALLPAPER=/usr/share/backgrounds/couchos/couchos.png
+
+plasma-apply-colorscheme CouchOS || true
+plasma-apply-desktoptheme breeze-dark || true
+kwriteconfig6 --file kdeglobals --group Icons --key Theme breeze-dark
+# Lock screen matches the desktop
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image \
+    --group General --key Image "file://${WALLPAPER}"
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image \
+    --group General --key PreviewImage "file://${WALLPAPER}"
+
+mkdir -p "$(dirname "$STAMP")"
+touch "$STAMP"

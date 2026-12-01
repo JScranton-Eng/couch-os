@@ -52,8 +52,17 @@ case "$cmd" in
                 rm -f "$HOME/.config/couch-os/console-off"
                 echo "Console mode on: logs in automatically and opens Big Picture at startup."
                 ;;
+            home)
+                mkdir -p "$HOME/.config/couch-os"
+                touch "$HOME/.config/couch-os/start-home"
+                echo "Big Picture will open on its Home screen at startup."
+                ;;
+            library)
+                rm -f "$HOME/.config/couch-os/start-home"
+                echo "Big Picture will open on the Library at startup."
+                ;;
             *)
-                echo "Usage: couch-os console on|off"
+                echo "Usage: couch-os console on|off|home|library"
                 ;;
         esac
         ;;
@@ -115,6 +124,8 @@ CouchOS commands:
   couch-os driver         Show the NVIDIA driver and GPU status (nvidia-smi)
   couch-os console off    Normal login screen, no Big Picture at startup
   couch-os console on     Auto-login straight into Big Picture (default)
+  couch-os console home   Start on Big Picture's Home screen
+  couch-os console library  Start on the Big Picture Library (default)
   couch-os remote setup   Turn on remote access (Tailscale) and sign in with your phone
   couch-os remote status  Show the remote-access address
   couch-os remote off     Pause remote access

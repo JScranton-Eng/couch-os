@@ -2,8 +2,8 @@
 Type=Application
 Name=Big Picture
 GenericName=Steam Big Picture
-Comment=Go back to the CouchOS controller interface on the TV
-Exec=/usr/bin/bazzite-steam steam://open/bigpicture
+Comment=Back to the CouchOS controller interface (or hold Select + Start on the controller)
+Exec=/usr/libexec/couch-os-bpm show
 Icon=steam
 Terminal=false
 Categories=Game;

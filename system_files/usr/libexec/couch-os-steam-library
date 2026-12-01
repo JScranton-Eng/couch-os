@@ -5,7 +5,9 @@ games, with CouchOS artwork, so everything can be done from Big Picture with
 a controller:
   - apps (Chrome, Moonlight, RetroDECK, YouTube)
   - Couch apps: websites listed in /usr/share/couch-os/webapps
-  - system tiles (Update, Restart, Shut Down, Wi-Fi, Bluetooth, Remote Access)
+  - system tiles (Update, Restart, Shut Down, Wi-Fi, Bluetooth, Remote Access,
+    Family Settings)
+It also installs the CouchOS intro as a Big Picture startup movie.
 
 - Runs at login, before Steam starts (Steam rewrites shortcuts.vdf on exit).
 - Adds each app once per Steam account. If you remove one in Steam, it stays
@@ -43,6 +45,8 @@ APPS = [
      "args": "run net.retrodeck.retrodeck", "needs": "net.retrodeck.retrodeck", "tag": "CouchOS Apps"},
     {"key": "youtube", "name": "YouTube", "exe": FLATPAK,
      "args": "run rocks.shy.VacuumTube", "needs": "rocks.shy.VacuumTube", "tag": "CouchOS Apps"},
+    {"key": "spotify", "name": "Spotify", "exe": FLATPAK,
+     "args": "run com.spotify.Client", "needs": "com.spotify.Client", "tag": "CouchOS Apps"},
     # System
     {"key": "update", "name": "Update CouchOS", "exe": ACTION, "args": "update", "tag": "CouchOS System"},
     {"key": "restart", "name": "Restart", "exe": ACTION, "args": "restart", "tag": "CouchOS System"},
@@ -51,6 +55,7 @@ APPS = [
     {"key": "bluetooth", "name": "Bluetooth", "exe": ACTION, "args": "bluetooth", "tag": "CouchOS System"},
     {"key": "remote", "name": "Remote Access", "exe": ACTION, "args": "remote",
      "needs": "/usr/bin/tailscale", "tag": "CouchOS System"},
+    {"key": "family", "name": "Family Settings", "exe": ACTION, "args": "family", "tag": "CouchOS System"},
 ]
 
 
@@ -244,7 +249,31 @@ def copy_art(user_dir, appid, key):
             shutil.copyfile(s, d)
 
 
+INTRO_MOVIE = "/usr/share/couch-os/movies/couchos-intro.webm"
+
+
+def install_intro_movie():
+    """Put the CouchOS intro where Big Picture looks for custom startup movies.
+    Pick it once in Big Picture: Settings -> Customization -> Startup Movie."""
+    if not os.path.exists(INTRO_MOVIE):
+        return
+    for root in (os.path.join(HOME, ".local/share/Steam"), os.path.join(HOME, ".steam/steam")):
+        if not os.path.isdir(root):
+            continue
+        dest_dir = os.path.join(root, "config", "uioverrides", "movies")
+        dest = os.path.join(dest_dir, os.path.basename(INTRO_MOVIE))
+        try:
+            if os.path.exists(dest) and os.path.getsize(dest) == os.path.getsize(INTRO_MOVIE):
+                return
+            os.makedirs(dest_dir, exist_ok=True)
+            shutil.copyfile(INTRO_MOVIE, dest)
+        except OSError as exc:
+            print(f"Couldn't install the intro movie: {exc}", file=sys.stderr)
+        return
+
+
 def main():
+    install_intro_movie()
     if steam_running():
         print("Steam is running; skipping (it would overwrite the library file).")
         return 0

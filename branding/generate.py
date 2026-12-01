@@ -204,6 +204,15 @@ def icon_mask(kind, size):
         mid = (t + b) / 2
         d.line([(x0, S * 0.32), (x1, S * 0.68), (c, b), (c, t), (x1, S * 0.32), (x0, S * 0.68)],
                fill=255, width=lw, joint="curve")
+    elif kind == "family":
+        # adult (left, larger) and child (right, smaller)
+        for cx, top, sc in ((S * 0.38, S * 0.14, 1.0), (S * 0.7, S * 0.36, 0.72)):
+            hr = S * 0.12 * sc
+            d.ellipse([cx - hr, top, cx + hr, top + 2 * hr], fill=255)
+            bw, bh = S * 0.24 * sc, S * 0.3 * sc
+            by = top + 2 * hr + S * 0.04 * sc
+            d.rounded_rectangle([cx - bw, by, cx + bw, by + bh * 1.6], radius=round(bw), fill=255)
+        d.rectangle([0, S * 0.86, S, S], fill=0)
     elif kind == "remote":
         d.ellipse(box, outline=255, width=lw)
         d.ellipse([c - r * 0.45, c - r, c + r * 0.45, c + r], outline=255, width=round(lw * 0.8))
@@ -273,6 +282,106 @@ def steam_tile(w, h, name, icon_kind=None):
     return img.convert("RGB")
 
 
+def ease(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def ease_out(t):
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+def make_intro(path_webm, preview_gif, w=1920, h=1080, fps=30, seconds=5.0):
+    """Steam Big Picture startup movie: couch glows in, words rise, bar fills."""
+    import subprocess
+    import tempfile
+    s, logo_xy, bar_xy = layout(w, h)
+    logo = logo_cutout(s)
+    split = round((552 - CROP[1]) * s)              # between couch and words
+    couch = logo.copy()
+    couch.paste((0, 0, 0, 0), (0, split, logo.width, logo.height))
+    words = logo.copy()
+    words.paste((0, 0, 0, 0), (0, 0, logo.width, split))
+    k = s / REF_SCALE
+    frames_dir = tempfile.mkdtemp(prefix="couchos-intro-")
+    n = int(fps * seconds)
+    small = []
+    for i in range(n):
+        t = i / fps
+        canvas = Image.new("RGBA", (w, h), BG + (255,))
+        # couch: fade + gentle zoom in (0.4s - 1.5s)
+        a = ease((t - 0.4) / 1.1)
+        if a > 0:
+            z = 0.9 + 0.1 * ease_out((t - 0.4) / 1.3)
+            cw, ch = round(couch.width * z), round(couch.height * z)
+            c = couch.resize((cw, ch), Image.BILINEAR)
+            c.putalpha(c.getchannel("A").point(lambda v, a=a: int(v * a)))
+            cx = logo_xy[0] + (couch.width - cw) // 2
+            cy = logo_xy[1] + (couch.height - ch) // 2
+            canvas.alpha_composite(c, (cx, cy))
+        # words: rise + fade (1.1s - 2.0s)
+        a = ease((t - 1.1) / 0.9)
+        if a > 0:
+            dy = round((1 - ease_out((t - 1.1) / 0.9)) * 40 * k)
+            wl = words.copy()
+            wl.putalpha(wl.getchannel("A").point(lambda v, a=a: int(v * a)))
+            canvas.alpha_composite(wl, (logo_xy[0], logo_xy[1] + dy))
+        # bar: track fades in at 1.6s, fills 1.8s - 3.6s, flash at the end
+        ta = ease((t - 1.6) / 0.4)
+        if ta > 0:
+            fill = ease((t - 1.8) / 1.8)
+            fr = bar_frame(fill)
+            if k != 1:
+                fr = fr.resize((round(fr.width * k), round(fr.height * k)), Image.LANCZOS)
+            fr.putalpha(fr.getchannel("A").point(lambda v, a=ta: int(v * a)))
+            bx, by = bar_xy[0] - round(PAD * k), bar_xy[1] - fr.height // 2
+            canvas.alpha_composite(fr, (bx, by))
+            flash = max(0.0, 1 - abs(t - 3.75) / 0.3) if t > 3.45 else 0
+            if flash > 0:
+                glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                gd = ImageDraw.Draw(glow)
+                gd.rounded_rectangle([bar_xy[0] - 10, bar_xy[1] - 10, bar_xy[0] + round(BAR_W * k) + 10, bar_xy[1] + 10],
+                                     radius=10, fill=(255, 255, 255, int(160 * flash)))
+                canvas.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
+        # fade out (4.4s - 5.0s)
+        fo = ease((t - 4.4) / 0.6)
+        frame = canvas.convert("RGB")
+        if fo > 0:
+            frame = Image.blend(frame, Image.new("RGB", (w, h), BG), fo)
+        frame.save(os.path.join(frames_dir, f"f{i:04d}.png"))
+        if i % 3 == 0:
+            small.append(frame.resize((640, 360), Image.LANCZOS))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps),
+                    "-i", os.path.join(frames_dir, "f%04d.png"),
+                    "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1",
+                    "-pix_fmt", "yuv420p", path_webm], check=True)
+    small[0].save(preview_gif, save_all=True, append_images=small[1:], duration=100, loop=0, optimize=True)
+    for f in os.listdir(frames_dir):
+        os.remove(os.path.join(frames_dir, f))
+    os.rmdir(frames_dir)
+
+
+def make_login_wallpaper(path, w=3840, h=2160):
+    """Login screen: ambient brand glow with a small logo low on the screen,
+    leaving the middle clear for the sign-in box."""
+    img = Image.new("RGBA", (w, h), BG + (255,))
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([-w * 0.25, h * 0.45, w * 0.45, h * 1.35], fill=CYAN + (60,))
+    gd.ellipse([w * 0.25, h * 0.6, w * 0.75, h * 1.4], fill=PURPLE + (55,))
+    gd.ellipse([w * 0.55, h * 0.45, w * 1.25, h * 1.35], fill=ORANGE + (45,))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(h * 0.16)))
+    s = (h / 1080) * REF_SCALE * 0.42
+    logo = logo_cutout(s)
+    # "Screen" blend: the logo's black backing disappears, only its light shows
+    from PIL import ImageChops
+    layer = Image.new("RGB", (w, h), (0, 0, 0))
+    lx, ly = (w - logo.width) // 2, h - logo.height - round(h * 0.05)
+    layer.paste(logo.convert("RGB"), (lx, ly), logo.getchannel("A"))
+    ImageChops.screen(img.convert("RGB"), layer).save(path, optimize=True)
+
+
 def main():
     for d in (PLY, KSPLASH, WALL, ART, PREVIEW):
         os.makedirs(d, exist_ok=True)
@@ -296,7 +405,8 @@ def main():
              ("retrodeck", "RetroDECK", None), ("youtube", "YouTube", None),
              ("update", "Update CouchOS", "update"), ("restart", "Restart", "restart"),
              ("shutdown", "Shut Down", "shutdown"), ("wifi", "Wi-Fi", "wifi"),
-             ("bluetooth", "Bluetooth", "bluetooth"), ("remote", "Remote Access", "remote")]
+             ("bluetooth", "Bluetooth", "bluetooth"), ("remote", "Remote Access", "remote"),
+             ("spotify", "Spotify", None), ("family", "Family Settings", "family")]
     # Couch apps (websites) from system_files/usr/share/couch-os/webapps
     for line in open(os.path.join(ROOT, "system_files/usr/share/couch-os/webapps"), encoding="utf-8"):
         parts = [p.strip() for p in line.split("|")]
@@ -307,6 +417,12 @@ def main():
     for key, name, icon_kind in tiles:
         steam_tile(600, 900, name, icon_kind).save(os.path.join(ART, f"{key}-portrait.png"), optimize=True)
         steam_tile(920, 430, name, icon_kind).save(os.path.join(ART, f"{key}-landscape.png"), optimize=True)
+
+    # Login screen wallpaper and Steam startup movie
+    make_login_wallpaper(os.path.join(WALL, "couchos-login.png"))
+    movies = os.path.join(ROOT, "system_files/usr/share/couch-os/movies")
+    os.makedirs(movies, exist_ok=True)
+    make_intro(os.path.join(movies, "couchos-intro.webm"), os.path.join(PREVIEW, "intro.gif"))
 
     # Previews
     scene(1920, 1080, 0.62, logo=logo, frame=frames[round(0.62 * FRAMES)]).convert("RGB").save(

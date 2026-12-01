@@ -1,9 +1,25 @@
 #!/usr/bin/bash
 # Opens Steam in Big Picture mode when you log in, so the box behaves like a
-# console. Turn it off with "couch-os console off".
+# console, then jumps to the Library.
+#   Turn console mode off:     couch-os console off
+#   Open on Big Picture Home:  couch-os console home   (back: couch-os console library)
 [[ -f "$HOME/.config/couch-os/console-off" ]] && exit 0
 
 # Give the desktop a moment to finish loading
 sleep 3
 
-exec /usr/bin/bazzite-steam steam://open/bigpicture
+/usr/bin/bazzite-steam steam://open/bigpicture &
+STEAM_PID=$!
+
+if [[ ! -f "$HOME/.config/couch-os/start-home" ]]; then
+    # Wait for the Big Picture window (up to 90 s), then open the Library
+    for _ in $(seq 1 90); do
+        /usr/libexec/couch-os-bpm exists && break
+        sleep 1
+    done
+    sleep 3
+    /usr/libexec/couch-os-bpm library
+fi
+
+# If this script started Steam, stay with it (autostart keeps Steam's session)
+wait "$STEAM_PID"

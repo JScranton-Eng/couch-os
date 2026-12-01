@@ -20,3 +20,6 @@ com.google.Chrome
 
 # VacuumTube: YouTube's TV interface (the one consoles use), controller-ready.
 rocks.shy.VacuumTube
+
+# Spotify: music. Use Steam's "Web Browser" controller template to drive it.
+com.spotify.Client

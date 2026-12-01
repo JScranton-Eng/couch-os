@@ -47,7 +47,11 @@ APPS = [
      "args": "run rocks.shy.VacuumTube", "needs": "rocks.shy.VacuumTube", "tag": "CouchOS Apps"},
     {"key": "spotify", "name": "Spotify", "exe": FLATPAK,
      "args": "run com.spotify.Client", "needs": "com.spotify.Client", "tag": "CouchOS Apps"},
+    {"key": "protonup", "name": "ProtonUp-Qt", "exe": FLATPAK,
+     "args": "run net.davidotek.pupgui2", "needs": "net.davidotek.pupgui2", "tag": "CouchOS Apps"},
     # System
+    {"key": "center", "name": "Control Center", "exe": "/usr/bin/couch-os-center",
+     "args": "--fullscreen", "tag": "CouchOS System"},
     {"key": "update", "name": "Update CouchOS", "exe": ACTION, "args": "update", "tag": "CouchOS System"},
     {"key": "restart", "name": "Restart", "exe": ACTION, "args": "restart", "tag": "CouchOS System"},
     {"key": "shutdown", "name": "Shut Down", "exe": ACTION, "args": "shutdown", "tag": "CouchOS System"},

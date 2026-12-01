@@ -1,0 +1,534 @@
+#!/usr/bin/python3
+"""
+CouchOS Control Center: big-button settings for the couch.
+
+Works with a mouse, a keyboard (arrows / Enter / Esc) or a controller
+(D-pad or left stick to move, A to select, B to go back).
+  couch-os-center               normal window (maximised)
+  couch-os-center --fullscreen  full screen (used by the Steam tile)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+
+from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPixmap
+from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel,
+                             QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+
+SHARE = "/usr/share/couch-os/center"
+LOGO = "/usr/share/plymouth/themes/couchos/logo.png"
+FONT_FILE = "/usr/share/fonts/couchos/Fredoka.ttf"
+ACTION = "/usr/libexec/couch-os-action"
+ADMIN = "/usr/libexec/couch-os-admin"
+HOME = os.path.expanduser("~")
+CFG = os.path.join(HOME, ".config", "couch-os")
+PROTONUP = "net.davidotek.pupgui2"
+HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
+COLUMNS = 4
+
+STYLE = """
+QWidget#root { background: #000003; color: #e8eaf2; }
+QLabel { color: #e8eaf2; }
+QLabel#title { font-size: 38px; font-weight: 600; }
+QLabel#status { color: #9aa0b8; font-size: 19px; }
+QLabel#hint { color: #6e748a; font-size: 15px; }
+QToolButton#tile {
+    background: #10101b; border: 2px solid #1c1c2e; border-radius: 22px;
+    color: #e8eaf2; font-size: 19px; padding: 12px;
+}
+QToolButton#tile:hover { border-color: #34345a; }
+QToolButton#tile:focus {
+    border: 3px solid #934efb;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #13203a, stop:0.55 #1d1436, stop:1 #2a1a12);
+}
+QDialog { background: #0b0b14; border: 2px solid #934efb; border-radius: 18px; }
+QDialog QLabel { font-size: 22px; }
+QPushButton {
+    background: #1e1e30; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 14px;
+    font-size: 20px; padding: 14px 34px; min-width: 150px;
+}
+QPushButton:focus { border: 3px solid #19d2ff; background: #22223a; }
+"""
+
+
+def run(cmd):
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def output(cmd, timeout=4):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+# ---------------------------------------------------------------- status
+
+def os_status():
+    name = "CouchOS"
+    try:
+        for line in open("/etc/os-release"):
+            if line.startswith("PRETTY_NAME="):
+                name = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    built, staged = "", False
+    data = output(["rpm-ostree", "status", "--json"], timeout=8)
+    if data:
+        try:
+            for dep in json.loads(data).get("deployments", []):
+                if dep.get("booted") and dep.get("timestamp"):
+                    built = datetime.fromtimestamp(dep["timestamp"]).strftime("%b %d, %Y")
+                if dep.get("staged"):
+                    staged = True
+        except (ValueError, TypeError):
+            pass
+    return name, built, staged
+
+
+def gpu_status():
+    line = output(["nvidia-smi", "--query-gpu=temperature.gpu,utilization.gpu",
+                   "--format=csv,noheader,nounits"])
+    try:
+        temp, load = [x.strip() for x in line.splitlines()[0].split(",")[:2]]
+        return f"GPU {temp}°C · {load}% load"
+    except (IndexError, ValueError):
+        return ""
+
+
+def storage_status():
+    try:
+        free = shutil.disk_usage(HOME).free / 1e9
+        return f"{free:.0f} GB free"
+    except OSError:
+        return ""
+
+
+def remote_status():
+    ip = output(["tailscale", "ip", "-4"])
+    return f"Remote {ip.splitlines()[0]}" if ip else "Remote access off"
+
+
+def console_on():
+    return not os.path.exists(os.path.join(CFG, "console-off"))
+
+
+def start_home():
+    return os.path.exists(os.path.join(CFG, "start-home"))
+
+
+def shortcut_on():
+    return output(["systemctl", "--user", "is-enabled", "couch-os-padshortcut.service"]) == "enabled"
+
+
+def flatpak_installed(app_id):
+    return any(os.path.isdir(os.path.join(d, app_id))
+               for d in ("/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/app")))
+
+
+# ---------------------------------------------------------------- gamepad
+
+class Gamepad(QObject):
+    """Reads controllers directly (evdev) and emits up/down/left/right/select/back."""
+    nav = pyqtSignal(str)
+
+    def start(self):
+        try:
+            import evdev  # noqa: F401
+        except ImportError:
+            return
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        import select
+        from evdev import InputDevice, ecodes as e, list_devices
+        pads, last_scan, sticks = {}, float("-inf"), {}
+        keymap = {e.BTN_SOUTH: "select", e.BTN_EAST: "back",
+                  e.BTN_DPAD_UP: "up", e.BTN_DPAD_DOWN: "down",
+                  e.BTN_DPAD_LEFT: "left", e.BTN_DPAD_RIGHT: "right"}
+        while True:
+            now = time.monotonic()
+            if now - last_scan > 3:
+                last_scan = now
+                for path in list_devices():
+                    if path in pads:
+                        continue
+                    try:
+                        dev = InputDevice(path)
+                    except OSError:
+                        continue
+                    keys = dev.capabilities().get(e.EV_KEY, [])
+                    if e.BTN_SOUTH in keys and e.BTN_START in keys:
+                        absinfo = {code: info for code, info in dev.capabilities(absinfo=True).get(e.EV_ABS, [])}
+                        pads[path] = (dev, absinfo)
+                    else:
+                        dev.close()
+            fds = {dev.fd: path for path, (dev, _) in pads.items()}
+            ready = select.select(list(fds), [], [], 0.25)[0] if fds else (time.sleep(0.5) or [])
+            for fd in ready:
+                path = fds[fd]
+                dev, absinfo = pads[path]
+                try:
+                    for ev in dev.read():
+                        if ev.type == e.EV_KEY and ev.value == 1 and ev.code in keymap:
+                            self.nav.emit(keymap[ev.code])
+                        elif ev.type == e.EV_ABS and ev.code in (e.ABS_HAT0X, e.ABS_HAT0Y):
+                            if ev.value:
+                                horiz = ev.code == e.ABS_HAT0X
+                                self.nav.emit(("right" if ev.value > 0 else "left") if horiz
+                                              else ("down" if ev.value > 0 else "up"))
+                        elif ev.type == e.EV_ABS and ev.code in (e.ABS_X, e.ABS_Y) and ev.code in absinfo:
+                            info = absinfo[ev.code]
+                            mid = (info.max + info.min) / 2
+                            span = max(1, (info.max - info.min) / 2)
+                            pos = (ev.value - mid) / span
+                            key = (path, ev.code)
+                            state = 1 if pos > 0.6 else -1 if pos < -0.6 else 0
+                            if state != sticks.get(key, 0) and state != 0:
+                                horiz = ev.code == e.ABS_X
+                                self.nav.emit(("right" if state > 0 else "left") if horiz
+                                              else ("down" if state > 0 else "up"))
+                            if abs(pos) < 0.3 or state != 0:
+                                sticks[key] = state
+                except OSError:
+                    pads.pop(path, None)
+
+
+# ---------------------------------------------------------------- dialogs
+
+class Choice(QDialog):
+    """Big, controller-friendly message / yes-no dialog."""
+
+    def __init__(self, parent, text, yes="Yes", no="Cancel"):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(48, 40, 48, 36)
+        lay.setSpacing(30)
+        label = QLabel(text)
+        label.setWordWrap(True)
+        label.setMinimumWidth(620)
+        lay.addWidget(label)
+        row = QHBoxLayout()
+        row.addStretch()
+        self.buttons = []
+        for caption, slot in ((yes, self.accept), (no, self.reject)):
+            if caption is None:
+                continue
+            b = QPushButton(caption)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+            self.buttons.append(b)
+        lay.addLayout(row)
+        self.index = 0
+        self.buttons[0].setFocus()
+
+    def handle(self, action):
+        if action in ("left", "right") and len(self.buttons) > 1:
+            self.index = (self.index + (1 if action == "right" else -1)) % len(self.buttons)
+            self.buttons[self.index].setFocus()
+        elif action == "select":
+            self.buttons[self.index].click()
+        elif action == "back":
+            self.reject()
+
+    def keyPressEvent(self, ev):
+        k = ev.key()
+        if k in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            self.handle("left" if k == Qt.Key.Key_Left else "right")
+        elif k in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.handle("select")
+        else:
+            super().keyPressEvent(ev)
+
+
+# ---------------------------------------------------------------- main window
+
+class Center(QWidget):
+    admin_done = pyqtSignal(str, bool)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("root")
+        self.setWindowTitle("CouchOS Control Center")
+        self.setWindowIcon(QIcon(os.path.join(SHARE, "couchos.png")))
+        self.dialog = None
+        self.last_pad = (0.0, "")
+        self.admin_done.connect(self.on_admin_done)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(64, 40, 64, 30)
+        root.setSpacing(24)
+
+        header = QHBoxLayout()
+        logo = QLabel()
+        pix = QPixmap(LOGO)
+        if not pix.isNull():
+            logo.setPixmap(pix.scaledToHeight(130, Qt.TransformationMode.SmoothTransformation))
+        header.addWidget(logo)
+        titles = QVBoxLayout()
+        title = QLabel("Control Center")
+        title.setObjectName("title")
+        self.status1 = QLabel()
+        self.status1.setObjectName("status")
+        self.status2 = QLabel()
+        self.status2.setObjectName("status")
+        titles.addStretch()
+        for w in (title, self.status1, self.status2):
+            titles.addWidget(w)
+        titles.addStretch()
+        header.addLayout(titles)
+        header.addStretch()
+        root.addLayout(header)
+
+        self.tiles = []
+        self.specs = [
+            ("bigpicture", "tv", "Big Picture", self.do_bigpicture),
+            ("update", "update", "Update CouchOS", lambda: run([ACTION, "update"])),
+            ("restart", "restart", "Restart", self.do_restart),
+            ("shutdown", "shutdown", "Shut Down", self.do_shutdown),
+            ("wifi", "wifi", "Wi-Fi", lambda: run([ACTION, "wifi"])),
+            ("bluetooth", "bluetooth", "Bluetooth", lambda: run([ACTION, "bluetooth"])),
+            ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
+            ("remote", "remote", "Remote Access", lambda: run([ACTION, "remote"])),
+            ("console", "gamepad", "Console Mode", self.do_console),
+            ("start", "grid", "Start Screen", self.do_start_screen),
+            ("shortcut", "gamepad", "Select+Start Shortcut", self.do_shortcut),
+            ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
+            ("apps", "package", "Reinstall Apps", self.do_apps),
+            ("rollback", "undo", "Roll Back", self.do_rollback),
+            ("gpu", "chip", "GPU Monitor", self.do_gpu),
+            ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
+        ]
+        grid = QGridLayout()
+        grid.setSpacing(22)
+        for i, (key, icon, label, slot) in enumerate(self.specs):
+            t = QToolButton()
+            t.setObjectName("tile")
+            t.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            t.setIcon(QIcon(os.path.join(SHARE, f"{icon}.png")))
+            t.setIconSize(QSize(72, 72))
+            t.setText(label)
+            t.setMinimumSize(250, 165)
+            t.setMaximumHeight(210)
+            t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            t.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            t.clicked.connect(slot)
+            t.setProperty("key", key)
+            t.setProperty("label", label)
+            grid.addWidget(t, i // COLUMNS, i % COLUMNS)
+            self.tiles.append(t)
+        root.addLayout(grid)
+        root.addStretch()
+        hint = QLabel("D-pad / arrows: move    A / Enter: select    B / Esc: close")
+        hint.setObjectName("hint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(hint)
+
+        self.index = 0
+        self.tiles[0].setFocus()
+        self.refresh()
+        timer = QTimer(self)
+        timer.timeout.connect(self.refresh)
+        timer.start(5000)
+
+    # ---- status
+    def refresh(self):
+        name, built, staged = os_status()
+        line1 = name + (f" · built {built}" if built else "")
+        if staged:
+            line1 += " · update ready, restart to apply"
+        self.status1.setText(line1)
+        self.status2.setText("   ·   ".join(x for x in (gpu_status(), storage_status(), remote_status()) if x))
+        labels = {
+            "console": f"Console Mode\n{'On' if console_on() else 'Off'}",
+            "start": f"Start Screen\n{'Home' if start_home() else 'Library'}",
+            "shortcut": f"Select+Start Shortcut\n{'On' if shortcut_on() else 'Off'}",
+        }
+        for t in self.tiles:
+            if t.property("key") in labels:
+                t.setText(labels[t.property("key")])
+
+    # ---- navigation
+    def move(self, action):
+        i = self.index
+        n = len(self.tiles)
+        if action == "left" and i % COLUMNS:
+            i -= 1
+        elif action == "right" and i % COLUMNS < COLUMNS - 1 and i + 1 < n:
+            i += 1
+        elif action == "up" and i >= COLUMNS:
+            i -= COLUMNS
+        elif action == "down" and i + COLUMNS < n:
+            i += COLUMNS
+        self.index = i
+        self.tiles[i].setFocus()
+
+    def handle(self, action, from_pad=False):
+        if from_pad:
+            if QApplication.activeWindow() is None:
+                return              # only when the Control Center is in front
+            self.last_pad = (time.monotonic(), action)
+        if self.dialog is not None:
+            self.dialog.handle(action)
+            return
+        if action in ("left", "right", "up", "down"):
+            self.move(action)
+        elif action == "select":
+            self.tiles[self.index].click()
+        elif action == "back":
+            self.close()
+
+    def keyPressEvent(self, ev):
+        mapping = {Qt.Key.Key_Left: "left", Qt.Key.Key_Right: "right", Qt.Key.Key_Up: "up",
+                   Qt.Key.Key_Down: "down", Qt.Key.Key_Return: "select", Qt.Key.Key_Enter: "select",
+                   Qt.Key.Key_Space: "select", Qt.Key.Key_Escape: "back"}
+        action = mapping.get(ev.key())
+        if action is None:
+            return super().keyPressEvent(ev)
+        # Steam's desktop controller layout can also send arrow keys: skip the copy
+        t, last = self.last_pad
+        if last == action and time.monotonic() - t < 0.25:
+            return
+        self.handle(action)
+
+    def sync_index(self):
+        w = QApplication.focusWidget()
+        if w in self.tiles:
+            self.index = self.tiles.index(w)
+
+    # ---- dialogs
+    def ask(self, text, yes="Yes", no="Cancel"):
+        self.dialog = Choice(self, text, yes, no)
+        try:
+            return self.dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self.dialog = None
+            self.tiles[self.index].setFocus()
+
+    def tell(self, text):
+        self.ask(text, yes="OK", no=None)
+
+    def admin(self, action):
+        """Run a privileged action via pkexec without freezing the window."""
+        def work():
+            try:
+                ok = subprocess.run(["pkexec", ADMIN, action], timeout=600).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+            self.admin_done.emit(action, ok)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_admin_done(self, action, ok):
+        if not ok:
+            self.tell("That didn't go through (wrong password or cancelled). Nothing was changed.")
+            return
+        if action == "console-off":
+            os.makedirs(CFG, exist_ok=True)
+            open(os.path.join(CFG, "console-off"), "w").close()
+            self.tell("Console mode is off: normal login screen and no Big Picture at startup.")
+        elif action == "console-on":
+            try:
+                os.remove(os.path.join(CFG, "console-off"))
+            except FileNotFoundError:
+                pass
+            self.tell("Console mode is on: logs in automatically and opens Big Picture at startup.")
+        elif action == "apps":
+            self.tell("Reinstalling the default apps in the background. New tiles appear at your next login.")
+        elif action == "rollback":
+            if self.ask("Rolled back. Restart now to switch to the previous version?", yes="Restart", no="Later"):
+                run(["systemctl", "reboot"])
+        self.refresh()
+
+    # ---- actions
+    def do_bigpicture(self):
+        run(["/usr/libexec/couch-os-bpm", "show"])
+
+    def do_restart(self):
+        if self.ask("Restart CouchOS now?", yes="Restart"):
+            run(["systemctl", "reboot"])
+
+    def do_shutdown(self):
+        if self.ask("Shut down CouchOS now?", yes="Shut Down"):
+            run(["systemctl", "poweroff"])
+
+    def do_console(self):
+        if console_on():
+            if self.ask("Turn console mode off? CouchOS will show the login screen and stay on the "
+                        "desktop at startup.", yes="Turn off"):
+                self.admin("console-off")
+        elif self.ask("Turn console mode on? CouchOS will log in automatically and open Big Picture.",
+                      yes="Turn on"):
+            self.admin("console-on")
+
+    def do_start_screen(self):
+        path = os.path.join(CFG, "start-home")
+        os.makedirs(CFG, exist_ok=True)
+        if start_home():
+            os.remove(path)
+        else:
+            open(path, "w").close()
+        self.refresh()
+
+    def do_shortcut(self):
+        verb = "disable" if shortcut_on() else "enable"
+        subprocess.run(["systemctl", "--user", verb, "--now", "couch-os-padshortcut.service"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.refresh()
+
+    def do_protonup(self):
+        if flatpak_installed(PROTONUP):
+            run(["flatpak", "run", PROTONUP])
+        else:
+            self.tell("ProtonUp-Qt is still being installed. Try again in a few minutes.")
+
+    def do_apps(self):
+        if self.ask("Re-check and reinstall the default CouchOS apps?", yes="Reinstall"):
+            self.admin("apps")
+
+    def do_rollback(self):
+        if self.ask("Go back to the previous CouchOS version? Use this if an update broke something. "
+                    "Your games and files are not touched.", yes="Roll back"):
+            self.admin("rollback")
+
+    def do_gpu(self):
+        run(["konsole", "--separate", "--profile", "/usr/share/konsole/CouchOS.profile", "-e", "nvtop"])
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("CouchOS Control Center")
+    app.setDesktopFileName("couch-os-center")
+    family = "Noto Sans"
+    if os.path.exists(FONT_FILE):
+        fid = QFontDatabase.addApplicationFont(FONT_FILE)
+        fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+        if fams:
+            family = fams[0]
+    app.setFont(QFont(family, 12))
+    app.setStyleSheet(STYLE)
+    win = Center()
+    app.focusChanged.connect(lambda old, new: win.sync_index())
+    pad = Gamepad()
+    pad.nav.connect(lambda a: win.handle(a, from_pad=True))
+    pad.start()
+    if "--fullscreen" in sys.argv:
+        win.showFullScreen()
+    else:
+        win.showMaximized()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,29 @@
+#!/usr/bin/bash
+# CouchOS privileged actions for the Control Center (run via pkexec, which
+# shows the normal password prompt). Only these fixed actions are allowed.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "Run through pkexec." >&2; exit 1; }
+
+case "${1:-}" in
+    rollback)
+        bootc rollback
+        ;;
+    console-off)
+        mkdir -p /etc/couch-os
+        touch /etc/couch-os/autologin-off
+        /usr/libexec/couch-os-autologin
+        ;;
+    console-on)
+        rm -f /etc/couch-os/autologin-off
+        /usr/libexec/couch-os-autologin
+        ;;
+    apps)
+        rm -f /var/lib/couch-os/flatpaks.sha256
+        systemctl restart --no-block couch-os-firstboot-apps.service
+        ;;
+    *)
+        echo "Usage: couch-os-admin rollback|console-off|console-on|apps" >&2
+        exit 2
+        ;;
+esac

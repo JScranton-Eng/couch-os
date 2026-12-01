@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CouchOS Control Center
+GenericName=CouchOS Settings
+Comment=Update, restart, Wi-Fi, phone, remote access and CouchOS settings in one place
+Exec=/usr/bin/couch-os-center
+Icon=/usr/share/couch-os/center/couchos.png
+Terminal=false
+Categories=Settings;System;
+Keywords=couchos;settings;update;controller;

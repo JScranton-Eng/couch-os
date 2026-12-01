@@ -23,3 +23,6 @@ rocks.shy.VacuumTube
 
 # Spotify: music. Use Steam's "Web Browser" controller template to drive it.
 com.spotify.Client
+
+# ProtonUp-Qt: one-click installs of GE-Proton (fixes many Windows games).
+net.davidotek.pupgui2

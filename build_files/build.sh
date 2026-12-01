@@ -16,7 +16,9 @@ chmod 0755 \
     /usr/libexec/couch-os-action \
     /usr/libexec/couch-os-bpm \
     /usr/libexec/couch-os-padshortcut \
-    /usr/libexec/couch-os-theme
+    /usr/libexec/couch-os-theme \
+    /usr/libexec/couch-os-admin \
+    /usr/bin/couch-os-center
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -31,6 +33,9 @@ dnf5 install -y --skip-unavailable \
 # Not optional: fail the build if it's missing rather than ship a dead shortcut.
 dnf5 install -y python3-evdev
 python3 -c "import evdev"
+# CouchOS Control Center (PyQt6) and KDE Connect (phone as remote/keyboard)
+dnf5 install -y python3-pyqt6-base kde-connect
+python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
 # Bazzite already keeps its defaults in /etc/xdg/mimeapps.list; add ours to it.
@@ -120,7 +125,16 @@ else
     echo "WARNING: $PLM_DEFAULTS not found; login screen keeps the default wallpaper" >&2
 fi
 
-### 8. Services
+### 8. Firewall: let KDE Connect find and talk to your phone
+# Opens KDE Connect's ports (1714-1764 TCP/UDP) and local discovery (mDNS)
+# in the default zone. No effect if the zone already allows them.
+if command -v firewall-offline-cmd >/dev/null; then
+    ZONE="$(firewall-offline-cmd --get-default-zone)"
+    firewall-offline-cmd --zone="$ZONE" --add-service=kdeconnect || echo "kdeconnect already allowed in $ZONE"
+    firewall-offline-cmd --zone="$ZONE" --add-service=mdns || echo "mdns already allowed in $ZONE"
+fi
+
+### 9. Services
 # Installs the apps listed in /usr/share/couch-os/flatpaks on first boot
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam

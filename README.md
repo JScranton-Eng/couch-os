@@ -117,6 +117,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 
 | Want to... | Do this |
 |---|---|
+| Change settings without a terminal | **CouchOS Control Center**: taskbar (next to Big Picture), the app menu, or its Steam tile. Works with a controller |
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
@@ -134,6 +135,10 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | More Bazzite tools | `ujust` |
 
 **Controller-first:** CouchOS adds its tiles to each Steam account's library automatically at login, with CouchOS artwork: apps, Couch apps and system tiles. They all appear on the Library's **Non-Steam** tab. If you remove one from Steam it stays removed. Tiles for apps that are still installing appear at a later login.
+
+**Phone as a remote (KDE Connect):** install the **KDE Connect** app on your phone (Google Play, F-Droid or the App Store), join the same Wi-Fi as CouchOS, then open **Phone (KDE Connect)** in the Control Center and pair. Your phone can then act as a touchpad and keyboard for the desktop, control media, and send files and links both ways.
+
+**GE-Proton (ProtonUp-Qt):** if a Windows game won't run or runs badly, open **ProtonUp-Qt** (Steam tile or Control Center) → Add version → **GE-Proton** → Install. Restart Steam, then in that game: Properties → Compatibility → choose GE-Proton.
 
 **Collections (optional, one minute):** Steam keeps collections in its own cloud-synced database, which CouchOS doesn't edit (so it can never scramble yours). To group the tiles: Library → Collections → **New collection** (e.g. "CouchOS Apps" and "CouchOS System"), then on each tile: ☰/options → **Add to collection**.
 
@@ -199,6 +204,10 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-padshortcut       Controller shortcut (hold Select + Start)
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture
   usr/libexec/couch-os-theme             Applies the CouchOS desktop theme once per user
+  usr/bin/couch-os-center                CouchOS Control Center (PyQt6, controller-friendly)
+  usr/share/couch-os/center/             Control Center icons
+  usr/libexec/couch-os-admin             Fixed admin actions for the Control Center (via pkexec)
+  usr/share/polkit-1/actions/org.couchos.admin.policy   Password prompt rules for it
   usr/share/color-schemes/CouchOS.colors Desktop colour scheme
   usr/share/couch-os/movies/             Big Picture intro (startup movie)
   etc/xdg/autostart/couch-os-bigpicture.desktop

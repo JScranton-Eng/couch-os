@@ -213,6 +213,56 @@ def icon_mask(kind, size):
             by = top + 2 * hr + S * 0.04 * sc
             d.rounded_rectangle([cx - bw, by, cx + bw, by + bh * 1.6], radius=round(bw), fill=255)
         d.rectangle([0, S * 0.86, S, S], fill=0)
+    elif kind == "tv":
+        d.rounded_rectangle([S * 0.1, S * 0.18, S * 0.9, S * 0.7], radius=S * 0.06, outline=255, width=lw)
+        d.line([S * 0.36, S * 0.84, S * 0.64, S * 0.84], fill=255, width=lw)
+        d.line([c, S * 0.7, c, S * 0.84], fill=255, width=lw)
+    elif kind == "phone":
+        d.rounded_rectangle([S * 0.3, S * 0.08, S * 0.7, S * 0.92], radius=S * 0.08, outline=255, width=lw)
+        d.ellipse([c - lw * 0.7, S * 0.78 - lw * 0.7, c + lw * 0.7, S * 0.78 + lw * 0.7], fill=255)
+    elif kind == "gamepad":
+        d.rounded_rectangle([S * 0.08, S * 0.3, S * 0.92, S * 0.74], radius=S * 0.2, outline=255, width=lw)
+        d.line([S * 0.24, S * 0.52, S * 0.4, S * 0.52], fill=255, width=lw)
+        d.line([S * 0.32, S * 0.44, S * 0.32, S * 0.6], fill=255, width=lw)
+        for bx, by in ((0.66, 0.46), (0.76, 0.56)):
+            d.ellipse([S * bx - lw, S * by - lw, S * bx + lw, S * by + lw], fill=255)
+    elif kind == "grid":
+        g = S * 0.08
+        cell = (S * 0.84 - g * 2) / 3
+        for r in range(3):
+            for q in range(3):
+                x = S * 0.08 + q * (cell + g)
+                y = S * 0.08 + r * (cell + g)
+                d.rounded_rectangle([x, y, x + cell, y + cell], radius=cell * 0.2, fill=255)
+    elif kind == "atom":
+        for ang in (0, 60, 120):
+            e = Image.new("L", (S, S), 0)
+            ImageDraw.Draw(e).ellipse([S * 0.1, S * 0.36, S * 0.9, S * 0.64], outline=255, width=round(lw * 0.8))
+            m.paste(255, (0, 0), e.rotate(ang, resample=Image.BICUBIC))
+        d.ellipse([c - lw * 1.1, c - lw * 1.1, c + lw * 1.1, c + lw * 1.1], fill=255)
+    elif kind == "package":
+        d.polygon([(c, S * 0.1), (S * 0.88, S * 0.3), (S * 0.88, S * 0.72), (c, S * 0.92), (S * 0.12, S * 0.72), (S * 0.12, S * 0.3)], outline=255, width=lw)
+        d.line([(S * 0.12, S * 0.3), (c, S * 0.5), (S * 0.88, S * 0.3)], fill=255, width=lw)
+        d.line([c, S * 0.5, c, S * 0.92], fill=255, width=lw)
+    elif kind == "undo":
+        d.arc([S * 0.2, S * 0.22, S * 0.86, S * 0.86], start=200, end=90, fill=255, width=lw)
+        L = lw * 2.6
+        d.polygon([(S * 0.1, S * 0.46), (S * 0.1 + L, S * 0.46 - L * 0.9), (S * 0.1 + L * 1.3, S * 0.46 + L * 0.5)], fill=255)
+    elif kind == "chip":
+        d.rounded_rectangle([S * 0.24, S * 0.24, S * 0.76, S * 0.76], radius=S * 0.06, outline=255, width=lw)
+        d.rectangle([S * 0.4, S * 0.4, S * 0.6, S * 0.6], fill=255)
+        for t in (0.36, 0.5, 0.64):
+            for a, b in (((t, 0.08), (t, 0.24)), ((t, 0.76), (t, 0.92)), ((0.08, t), (0.24, t)), ((0.76, t), (0.92, t))):
+                d.line([S * a[0], S * a[1], S * b[0], S * b[1]], fill=255, width=round(lw * 0.7))
+    elif kind == "help":
+        d.ellipse(box, outline=255, width=lw)
+        fnt = ImageFont.truetype(FONT, round(S * 0.5))
+        try:
+            fnt.set_variation_by_axes([700, 100])
+        except Exception:
+            pass
+        tw = d.textlength("?", font=fnt)
+        d.text((c - tw / 2, S * 0.2), "?", font=fnt, fill=255)
     elif kind == "remote":
         d.ellipse(box, outline=255, width=lw)
         d.ellipse([c - r * 0.45, c - r, c + r * 0.45, c + r], outline=255, width=round(lw * 0.8))
@@ -417,6 +467,18 @@ def main():
     for key, name, icon_kind in tiles:
         steam_tile(600, 900, name, icon_kind).save(os.path.join(ART, f"{key}-portrait.png"), optimize=True)
         steam_tile(920, 430, name, icon_kind).save(os.path.join(ART, f"{key}-landscape.png"), optimize=True)
+
+    # CouchOS Control Center icons
+    center = os.path.join(ROOT, "system_files/usr/share/couch-os/center")
+    os.makedirs(center, exist_ok=True)
+    for kind in ("tv", "update", "restart", "shutdown", "wifi", "bluetooth", "phone", "remote",
+                 "gamepad", "grid", "atom", "package", "undo", "chip", "help"):
+        gradient_icon(kind, 112).save(os.path.join(center, f"{kind}.png"), optimize=True)
+    couch_icon(256).save(os.path.join(center, "couchos.png"), optimize=True)
+    steam_tile(600, 900, "Control Center", "grid").save(os.path.join(ART, "center-portrait.png"), optimize=True)
+    steam_tile(920, 430, "Control Center", "grid").save(os.path.join(ART, "center-landscape.png"), optimize=True)
+    steam_tile(600, 900, "ProtonUp-Qt", "atom").save(os.path.join(ART, "protonup-portrait.png"), optimize=True)
+    steam_tile(920, 430, "ProtonUp-Qt", "atom").save(os.path.join(ART, "protonup-landscape.png"), optimize=True)
 
     # Login screen wallpaper and Steam startup movie
     make_login_wallpaper(os.path.join(WALL, "couchos-login.png"))

@@ -555,10 +555,9 @@ def main():
 
     tiles = [("chrome", "Google Chrome", None), ("moonlight", "Moonlight", None),
              ("retrodeck", "RetroDECK", None), ("youtube", "YouTube", None),
-             ("update", "Update CouchOS", "update"), ("restart", "Restart", "restart"),
-             ("shutdown", "Shut Down", "shutdown"), ("wifi", "Wi-Fi", "wifi"),
-             ("bluetooth", "Bluetooth", "bluetooth"), ("remote", "Remote Access", "remote"),
              ("spotify", "Spotify", None), ("family", "Family Settings", "family")]
+    # (Update, Restart, Shut Down, Wi-Fi, Bluetooth, Remote Access and ProtonUp-Qt
+    #  live in the Control Center, so they have no Steam tiles.)
     # Couch apps (websites) from system_files/usr/share/couch-os/webapps
     for line in open(os.path.join(ROOT, "system_files/usr/share/couch-os/webapps"), encoding="utf-8"):
         parts = [p.strip() for p in line.split("|")]
@@ -579,8 +578,6 @@ def main():
     couch_icon(256).save(os.path.join(center, "couchos.png"), optimize=True)
     steam_tile(600, 900, "Control Center", "grid").save(os.path.join(ART, "center-portrait.png"), optimize=True)
     steam_tile(920, 430, "Control Center", "grid").save(os.path.join(ART, "center-landscape.png"), optimize=True)
-    steam_tile(600, 900, "ProtonUp-Qt", "atom").save(os.path.join(ART, "protonup-portrait.png"), optimize=True)
-    steam_tile(920, 430, "ProtonUp-Qt", "atom").save(os.path.join(ART, "protonup-landscape.png"), optimize=True)
 
     # Login screen wallpaper and Steam startup movie
     make_login_wallpaper(os.path.join(WALL, "couchos-login.png"))

@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 """
-CouchOS controller shortcut: hold SELECT + START for 1 second to switch
-between Steam Big Picture and the desktop (runs couch-os-bpm toggle).
-Xbox: View + Menu. PlayStation: Share/Create + Options. Switch: - and +.
-Turn it off:  systemctl --user disable --now couch-os-padshortcut
+CouchOS controller shortcuts (hold for 1 second):
+  SELECT + START   switch between Steam Big Picture and the desktop
+  SELECT + B       close the game or window in front; hold again within
+                   10 s to force-quit a frozen Steam game
+Xbox: View + Menu / View + B. PlayStation: Share + Options / Share + Circle.
+Turn off:  systemctl --user disable --now couch-os-padshortcut
 """
-import os
 import select
 import subprocess
 import time
@@ -15,16 +16,32 @@ from evdev import InputDevice, ecodes, list_devices
 HOLD = 1.0          # seconds both buttons must be held
 COOLDOWN = 2.0      # ignore repeats (Steam's virtual pad mirrors the real one)
 RESCAN = 3.0        # look for newly connected controllers this often
-ACTION = ["/usr/libexec/couch-os-bpm", "toggle"]
+BPM = "/usr/libexec/couch-os-bpm"
+WATCH = (ecodes.BTN_SELECT, ecodes.BTN_START, ecodes.BTN_EAST)
+COMBOS = {
+    (ecodes.BTN_SELECT, ecodes.BTN_START): [BPM, "toggle"],
+    (ecodes.BTN_SELECT, ecodes.BTN_EAST): [BPM, "close"],
+}
 
 
 class Pad:
     def __init__(self, dev):
         self.dev = dev
-        self.select = False
-        self.start = False
+        self.down = set()
+        self.combo = None       # combo currently held
         self.since = None
         self.fired = False
+
+    def update(self):
+        """Exactly one combo's two buttons held (and nothing else we watch)."""
+        held = None
+        for combo in COMBOS:
+            if self.down == set(combo):
+                held = combo
+        if held != self.combo:
+            self.combo = held
+            self.since = time.monotonic() if held else None
+            self.fired = False
 
 
 def is_gamepad(dev):
@@ -49,7 +66,7 @@ def scan(pads):
 def main():
     pads = {}
     last_scan = float("-inf")   # scan straight away
-    last_fire = float("-inf")
+    last_fire = {}
     while True:
         now = time.monotonic()
         if now - last_scan >= RESCAN:
@@ -62,29 +79,21 @@ def main():
             pad = pads[path]
             try:
                 for ev in pad.dev.read():
-                    if ev.type != ecodes.EV_KEY:
-                        continue
-                    if ev.code == ecodes.BTN_SELECT:
-                        pad.select = ev.value != 0
-                    elif ev.code == ecodes.BTN_START:
-                        pad.start = ev.value != 0
-                    else:
-                        continue
-                    if pad.select and pad.start:
-                        if pad.since is None:
-                            pad.since = time.monotonic()
-                    else:
-                        pad.since = None
-                        pad.fired = False
+                    if ev.type == ecodes.EV_KEY and ev.code in WATCH:
+                        if ev.value:
+                            pad.down.add(ev.code)
+                        else:
+                            pad.down.discard(ev.code)
+                        pad.update()
             except OSError:          # controller disconnected
                 pads.pop(path, None)
         now = time.monotonic()
         for pad in pads.values():
-            if pad.since is not None and not pad.fired and now - pad.since >= HOLD:
+            if pad.combo and not pad.fired and now - pad.since >= HOLD:
                 pad.fired = True
-                if now - last_fire >= COOLDOWN:
-                    last_fire = now
-                    subprocess.Popen(ACTION, start_new_session=True)
+                if now - last_fire.get(pad.combo, float("-inf")) >= COOLDOWN:
+                    last_fire[pad.combo] = now
+                    subprocess.Popen(COMBOS[pad.combo], start_new_session=True)
 
 
 if __name__ == "__main__":

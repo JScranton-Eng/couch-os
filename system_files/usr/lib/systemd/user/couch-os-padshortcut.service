@@ -1,5 +1,5 @@
 [Unit]
-Description=CouchOS controller shortcut (hold Select + Start: Big Picture <-> desktop)
+Description=CouchOS controller shortcuts (hold Select + Start: Big Picture <-> desktop; Select + B: close)
 PartOf=graphical-session.target
 After=graphical-session.target
 

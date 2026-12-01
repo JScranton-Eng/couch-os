@@ -7,6 +7,8 @@ CouchOS: switch between Steam Big Picture and the desktop.
   couch-os-bpm hide      Back to the desktop (Big Picture keeps running)
   couch-os-bpm exists    Exit 0 if a Big Picture window is open
   couch-os-bpm focus-center  Bring the CouchOS Control Center to the front
+  couch-os-bpm close     Close the window in front (a game, Chrome...). Run it
+                         again within 10 s to force-quit a frozen Steam game
   couch-os-bpm library   Jump to the Big Picture Library (focuses Big Picture,
                          then presses Menu -> Down -> Select on a virtual keyboard)
 
@@ -16,6 +18,7 @@ so switching back is instant and nothing is closed.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -24,6 +27,8 @@ import time
 CAPTION = "Steam Big Picture Mode"
 CENTER_CAPTION = "CouchOS Control Center"
 KWIN_TEMPLATE = "/usr/share/couch-os/kwin/bpm.js"
+KWIN_CLOSE = "/usr/share/couch-os/kwin/close.js"
+FORCE_WINDOW = 10.0          # seconds: a second close within this force-quits
 SCRIPT_NAME = "couchos-bpm"
 
 
@@ -56,8 +61,8 @@ def bpm_exists():
     return CAPTION.lower() in r.stdout.lower()
 
 
-def run_kwin(mode, caption=CAPTION):
-    src = (open(KWIN_TEMPLATE, encoding="utf-8").read()
+def run_kwin(mode, caption=CAPTION, template=KWIN_TEMPLATE):
+    src = (open(template, encoding="utf-8").read()
            .replace("%MODE%", mode).replace("%CAPTION%", caption))
     fd, path = tempfile.mkstemp(prefix="couchos-bpm-", suffix=".js")
     with os.fdopen(fd, "w") as fh:
@@ -114,12 +119,86 @@ def open_library():
         steam_url("steam://open/games")
 
 
+def notify(text):
+    subprocess.run(["notify-send", "-a", "CouchOS", "-t", "4000", "CouchOS", text],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def steam_game_roots():
+    """PIDs of Steam's per-game launchers ("reaper SteamLaunch AppId=...")."""
+    roots = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            cmd = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+        except OSError:
+            continue
+        if cmd and os.path.basename(cmd[0]) == b"reaper" and b"SteamLaunch" in cmd:
+            roots.append(int(pid))
+    return roots
+
+
+def descendants(root):
+    children = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            stat = open(f"/proc/{pid}/stat").read()
+            ppid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(int(pid))
+    out, todo = [], [root]
+    while todo:
+        for kid in children.get(todo.pop(), []):
+            out.append(kid)
+            todo.append(kid)
+    return out
+
+
+def force_quit_games():
+    """Same idea as Steam's Exit Game: end everything the game launcher started."""
+    victims = [p for r in steam_game_roots() for p in descendants(r)]
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in victims:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        if sig == signal.SIGTERM:
+            for _ in range(30):
+                time.sleep(0.1)
+                if not any(os.path.exists(f"/proc/{p}") for p in victims):
+                    return bool(victims)
+    return bool(victims)
+
+
+def close_front():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    stamp = os.path.join(runtime, "couch-os-close")
+    recent = os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < FORCE_WINDOW
+    if recent and steam_game_roots():
+        os.remove(stamp)
+        if force_quit_games():
+            notify("Game force-quit.")
+        return
+    run_kwin("close", template=KWIN_CLOSE)
+    open(stamp, "w").close()
+    if steam_game_roots():
+        notify("Closing. Frozen? Hold Select + B again to force-quit.")
+
+
 def main(argv):
     mode = argv[1] if len(argv) > 1 else "toggle"
     if mode == "exists":
         return 0 if bpm_exists() else 1
     if mode == "library":
         open_library()
+        return 0
+    if mode == "close":
+        close_front()
         return 0
     if mode == "focus-center":
         return 0 if run_kwin("show", CENTER_CAPTION) else 1

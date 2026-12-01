@@ -121,11 +121,12 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
-| Get to the desktop | **Hold Select + Start for 1 second** (Xbox: View + Menu; PlayStation: Share + Options). Big Picture keeps running in the background |
+| Get to the desktop | **Hold Select + Start for 1 second** (Xbox: View + Menu; PlayStation: Share + Options). Big Picture keeps running in the background, and the Control Center is waiting there |
+| Close a game or window | **Hold Select + B for 1 second** (Xbox: View + B; PlayStation: Share + Circle). Frozen game? Hold it again within 10 seconds to force-quit. Big Picture and the Control Center are never closed |
 | Back to Big Picture | Hold Select + Start again, or click **Big Picture** on the taskbar |
 | Open Chrome, Moonlight, RetroDECK, YouTube or Spotify with a controller | Library → **Non-Steam** tab in Big Picture. On the desktop, Chrome, Moonlight and RetroDECK are pinned to the taskbar |
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
-| Update, restart, shut down, Wi-Fi, Bluetooth, Family Settings | **System tiles** (Library → Non-Steam). Restart and Shut Down count down 5 seconds; Steam button → Exit game cancels |
+| Update, restart, shut down, Wi-Fi, Bluetooth, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Big Picture opens on Home instead of the Library | `couch-os console home` (back to Library: `couch-os console library`) |
 | Reach the box from anywhere (Moonlight away from home, remote help) | **Remote Access** tile, or `couch-os remote setup`. Scan the QR code with your phone and sign in to Tailscale there |
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
@@ -201,7 +202,8 @@ system_files/                      Files copied into the OS
   usr/share/couch-os/webapps             Couch apps list
   usr/share/konsole/CouchOS.*            Big TV-readable terminal for system tiles
   usr/libexec/couch-os-bpm               Big Picture <-> desktop switching
-  usr/libexec/couch-os-padshortcut       Controller shortcut (hold Select + Start)
+  usr/libexec/couch-os-padshortcut       Controller shortcuts (hold Select + Start / Select + B)
+  usr/share/couch-os/kwin/close.js       Window-manager script that closes the window in front
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture
   usr/libexec/couch-os-theme             Applies the CouchOS desktop theme once per user
   usr/bin/couch-os-center                CouchOS Control Center (PyQt6, controller-friendly)

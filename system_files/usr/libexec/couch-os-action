@@ -1,18 +1,19 @@
 #!/usr/bin/bash
 # CouchOS system actions, launched from the "CouchOS System" tiles in Steam.
-#   couch-os-action update | restart | shutdown | wifi | bluetooth | remote | family
+#   couch-os-action update | restart | shutdown | wifi | bluetooth | remote | family | firmware [DEVICE]
 # Text actions open in a full-screen terminal sized for a TV.
 # To cancel a countdown: Steam button -> Exit game.
 set -uo pipefail
 
 ACTION="${1:-}"
+ARGS=("$@")
 
 # Re-open inside a big full-screen terminal when started from Steam
 in_terminal() {
     if [[ -z "${COUCHOS_TERM:-}" ]] && command -v konsole >/dev/null; then
         export COUCHOS_TERM=1
         exec konsole --separate --fullscreen --hide-menubar --hide-tabbar \
-            --profile /usr/share/konsole/CouchOS.profile -e "$0" "$ACTION"
+            --profile /usr/share/konsole/CouchOS.profile -e "$0" "${ARGS[@]}"
     fi
 }
 
@@ -41,6 +42,25 @@ case "$ACTION" in
         ;;
     bluetooth)
         exec systemsettings kcm_bluetooth
+        ;;
+    firmware)
+        in_terminal
+        banner "Firmware update"
+        echo "   Don't unplug the device or switch off the PC until this finishes."
+        echo
+        if [[ -n "${2:-}" ]]; then
+            fwupdmgr update "$2" --assume-yes --no-reboot-check 2>&1 | sed 's/^/   /'
+        else
+            fwupdmgr update --assume-yes --no-reboot-check 2>&1 | sed 's/^/   /'
+        fi
+        rc=${PIPESTATUS[0]}
+        echo
+        if [[ $rc -eq 0 ]]; then
+            printf '   \e[1;96mDone.\e[0m Some firmware (like drives) finishes installing at the next restart.\n'
+        else
+            printf '   \e[1;93mThe firmware update did not finish (code %s).\e[0m Nothing was changed if it stopped before writing.\n' "$rc"
+        fi
+        finish 25
         ;;
     restart)
         in_terminal
@@ -73,6 +93,8 @@ case "$ACTION" in
         echo
         if [[ $rc -eq 0 ]]; then
             printf '   \e[1;96mUpdate finished.\e[0m Use the Restart tile to switch to it.\n'
+            drv=$(/usr/libexec/couch-os-drivers status 2>/dev/null | jq -r '.staged.driver // empty' 2>/dev/null)
+            [[ -n "$drv" ]] && printf '   NVIDIA driver in this update: %s\n' "$drv"
         else
             printf '   \e[1;93mThe update did not finish (code %s).\e[0m It will retry automatically later.\n' "$rc"
         fi

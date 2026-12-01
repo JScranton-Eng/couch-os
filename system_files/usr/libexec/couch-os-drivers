@@ -1,0 +1,168 @@
+#!/usr/bin/python3
+"""CouchOS drivers and firmware.
+
+  couch-os-drivers status     JSON: GPU, driver, staged update, firmware updates (any user)
+  couch-os-drivers firmware   JSON list of firmware updates from fwupd (any user)
+  couch-os-drivers guard      root: if the staged update brings an NVIDIA driver that
+                              no longer supports this GPU, discard that update
+
+On CouchOS (Bazzite) the NVIDIA driver is part of the OS image, so drivers
+update with the rest of the system. NVIDIA's 590 series dropped Maxwell,
+Pascal and Volta cards (compute capability below 7.5); 580 is their last
+series. The guard keeps an update from replacing a working 580 driver with
+one that can't drive the card, which would boot to a black screen.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+STATE = os.environ.get("COUCHOS_DRIVER_STATE", "/var/lib/couch-os/driver-guard.json")
+LAST_LEGACY = 580          # last NVIDIA driver series for compute capability < 7.5
+MIN_MODERN_CC = 7.5        # Turing (GTX 16 / RTX) and newer
+
+
+def out(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def major(version):
+    m = re.search(r"(\d{3})\.\d+", version or "")
+    return int(m.group(1)) if m else None
+
+
+def gpu():
+    line = out(["nvidia-smi", "--query-gpu=name,driver_version,compute_cap",
+                "--format=csv,noheader"])
+    if not line:
+        return None
+    parts = [p.strip() for p in line.splitlines()[0].split(",")]
+    name, driver = parts[0], parts[1] if len(parts) > 1 else ""
+    try:
+        cc = float(parts[2])
+    except (IndexError, ValueError):
+        cc = None
+    return {"name": name, "driver": driver, "compute_cap": cc,
+            "legacy": cc is not None and cc < MIN_MODERN_CC}
+
+
+def deployments():
+    try:
+        return json.loads(out(["rpm-ostree", "status", "--json"], timeout=60) or "{}").get("deployments", [])
+    except ValueError:
+        return []
+
+
+def driver_in(checksum):
+    """NVIDIA driver version inside a deployment, e.g. '580.105.08'."""
+    for pattern in ("nvidia-driver", "kmod-nvidia*", "akmod-nvidia*"):
+        text = out(["rpm-ostree", "db", "list", checksum, pattern], timeout=60)
+        m = re.search(r"(?:nvidia-driver|kmod-nvidia\S*|akmod-nvidia)-(?:\d+:)?(\d{3}\.\d+(?:\.\d+)?)", text)
+        if m:
+            return m.group(1)
+    return None
+
+
+def staged_update():
+    for d in deployments():
+        if d.get("staged"):
+            return {"version": d.get("version") or "", "checksum": d.get("checksum", ""),
+                    "driver": driver_in(d.get("checksum", ""))}
+    return None
+
+
+def firmware():
+    """Devices with firmware updates, via fwupd (empty if fwupd isn't there)."""
+    text = out(["fwupdmgr", "get-updates", "--json", "--no-unreported-check"], timeout=90)
+    try:
+        devices = json.loads(text).get("Devices", []) if text else []
+    except ValueError:
+        devices = []
+    updates = []
+    for d in devices:
+        rel = (d.get("Releases") or [{}])[0]
+        updates.append({"id": d.get("DeviceId", ""), "name": d.get("Name", "Device"),
+                        "vendor": d.get("Vendor", ""), "current": d.get("Version", ""),
+                        "new": rel.get("Version", ""), "summary": rel.get("Summary", ""),
+                        "reboot": any(f in (d.get("Flags") or []) for f in ("needs-reboot", "needs-shutdown"))})
+    return updates
+
+
+def verdict(g, staged_driver):
+    """None if fine, otherwise the reason to block."""
+    if not g or not g["legacy"] or not staged_driver:
+        return None
+    new, cur = major(staged_driver), major(g["driver"])
+    if new and new > LAST_LEGACY and (cur is None or cur <= LAST_LEGACY):
+        return (f"The update has NVIDIA driver {staged_driver}, which doesn't support your "
+                f"{g['name']}. CouchOS discarded it and kept driver {g['driver']}.")
+    return None
+
+
+def guard():
+    g = gpu()
+    st = staged_update()
+    if not st:
+        return 0
+    reason = verdict(g, st["driver"])
+    if not reason:
+        try:
+            os.remove(STATE)   # a good update replaces any earlier warning
+        except OSError:
+            pass
+        return 0
+    r = subprocess.run(["rpm-ostree", "cleanup", "--pending"], capture_output=True, text=True)
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as fh:
+        json.dump({"blocked_at": time.strftime("%Y-%m-%d %H:%M"), "version": st["version"],
+                   "driver": st["driver"], "message": reason, "discarded": r.returncode == 0}, fh)
+    os.chmod(STATE, 0o644)
+    print(reason if r.returncode == 0 else f"{reason} (discarding failed: {r.stderr.strip()})")
+    return 0 if r.returncode == 0 else 1
+
+
+def status():
+    g = gpu()
+    st = staged_update()
+    data = {"gpu": g, "staged": st, "kernel": os.uname().release,
+            "bios": " ".join(filter(None, (open_text("/sys/class/dmi/id/bios_version"),
+                                          open_text("/sys/class/dmi/id/bios_date"))))}
+    data["staged_problem"] = verdict(g, st["driver"]) if st else None
+    try:
+        with open(STATE) as fh:
+            data["blocked"] = json.load(fh)
+    except (OSError, ValueError):
+        data["blocked"] = None
+    return data
+
+
+def open_text(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "status":
+        print(json.dumps(status()))
+    elif cmd == "firmware":
+        print(json.dumps(firmware()))
+    elif cmd == "guard":
+        return guard()
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

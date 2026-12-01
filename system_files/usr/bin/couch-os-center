@@ -37,6 +37,7 @@ HOME = os.path.expanduser("~")
 CFG = os.path.join(HOME, ".config", "couch-os")
 PROTONUP = "net.davidotek.pupgui2"
 BIOS = "/usr/libexec/couch-os-bios"
+DRIVERS = "/usr/libexec/couch-os-drivers"
 BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
 BPM = "/usr/libexec/couch-os-bpm"
@@ -382,7 +383,7 @@ class Center(QWidget):
             ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
             ("apps", "package", "Reinstall Apps", self.do_apps),
             ("rollback", "undo", "Roll Back", self.do_rollback),
-            ("gpu", "chip", "GPU Monitor", self.do_gpu),
+            ("drivers", "chip", "Drivers & GPU", self.do_drivers),
             ("boost", "gauge", "Game Boost", self.do_boost),
             ("photoframe", "photo", "Photo Frame", lambda: run(["/usr/bin/couch-os-photoframe"])),
             ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
@@ -397,7 +398,7 @@ class Center(QWidget):
             t.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             t.setIcon(QIcon(os.path.join(SHARE, f"{icon}.png")))
             t.setIconSize(QSize(px(52), px(52)))
-            t.setText(label)
+            t.setText(label.replace("&", "&&"))  # "&" alone would become a shortcut underline
             t.setMinimumSize(px(140), px(90))
             t.setMaximumHeight(px(170))
             t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -792,6 +793,77 @@ class Center(QWidget):
         if self.ask("Saved in the BIOS. It takes effect after a restart. Restart now?",
                     yes="Restart", no="Later"):
             run(["systemctl", "reboot"])
+
+    # ---- drivers and firmware
+    def do_drivers(self):
+        try:
+            info = json.loads(output([DRIVERS, "status"], timeout=120) or "{}")
+        except ValueError:
+            info = {}
+        g = info.get("gpu")
+        notes = []
+        if g:
+            line = f"{g['name']} · NVIDIA driver {g['driver']}"
+            if g.get("legacy"):
+                line += (". The 580 series is NVIDIA's last for this card; it keeps getting "
+                         "fixes through CouchOS updates, and CouchOS blocks any update with "
+                         "a newer driver that can't run it.")
+            notes.append(line)
+        else:
+            notes.append("The NVIDIA driver isn't running. Try Update, then restart; if it "
+                         "stays this way, use Roll Back.")
+        blocked = info.get("blocked")
+        if blocked:
+            notes.append(f"⚠ {blocked['blocked_at']}: {blocked['message']}")
+        st = info.get("staged")
+        items, acts = [], []
+        if st:
+            notes.append(f"Ready for next restart: CouchOS {st['version']}"
+                         + (f" with driver {st['driver']}" if st.get("driver") else ""))
+            items.append("Restart to use the update")
+            acts.append(self.do_restart)
+        items += ["Update drivers and system now", "Check for firmware updates",
+                  "GPU Monitor", "Driver details"]
+        acts += [lambda: run([ACTION, "update"]), self.do_firmware, self.do_gpu,
+                 lambda: self.driver_details(info)]
+        c = self.pick("Drivers & GPU", items, "\n\n".join(notes), width=860)
+        if c is not None:
+            acts[c]()
+
+    def driver_details(self, info):
+        line = output(["nvidia-smi", "--query-gpu=name,driver_version,memory.total,temperature.gpu",
+                       "--format=csv,noheader"])
+        rows = []
+        if line:
+            name, drv, mem, temp = ([x.strip() for x in line.splitlines()[0].split(",")] + [""] * 4)[:4]
+            rows += [f"GPU: {name}", f"NVIDIA driver: {drv}", f"Video memory: {mem}", f"Temperature: {temp} °C"]
+        rows.append(f"Linux kernel: {info.get('kernel', '?')}")
+        if info.get("bios"):
+            rows.append(f"BIOS: {info['bios']}")
+        self.tell("\n".join(rows))
+
+    def do_firmware(self):
+        try:
+            ups = json.loads(output([DRIVERS, "firmware"], timeout=120) or "[]")
+        except ValueError:
+            ups = []
+        if not ups:
+            self.tell("No firmware updates right now. This checks devices whose makers publish "
+                      "Linux firmware (LVFS), like many SSDs, USB receivers and some controllers.")
+            return
+        items = [f"{u['name']}: {u['current']} → {u['new']}"
+                 + ("   (finishes at restart)" if u.get("reboot") else "") for u in ups]
+        if len(ups) > 1:
+            items.insert(0, f"Update all ({len(ups)})")
+        c = self.pick("Firmware updates", items, "Keep the device plugged in and the PC on "
+                      "while it updates. It may ask for your password.", width=860)
+        if c is None:
+            return
+        all_ = len(ups) > 1 and c == 0
+        u = None if all_ else ups[c - 1 if len(ups) > 1 else c]
+        what = "all of these devices" if all_ else u["name"]
+        if self.ask(f"Update the firmware on {what} now?", yes="Update"):
+            run([ACTION, "firmware"] + ([] if all_ else [u["id"]]))
 
     def do_gpu(self):
         run(["konsole", "--separate", "--profile", "/usr/share/konsole/CouchOS.profile", "-e", "nvtop"])

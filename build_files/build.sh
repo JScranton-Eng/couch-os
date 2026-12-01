@@ -22,7 +22,8 @@ chmod 0755 \
     /usr/bin/couch-os-photoframe \
     /usr/libexec/couch-os-photoframe-idle \
     /usr/libexec/couch-os-gameboost \
-    /usr/libexec/couch-os-bios
+    /usr/libexec/couch-os-bios \
+    /usr/libexec/couch-os-drivers
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -147,6 +148,8 @@ systemctl enable couch-os-firstboot-apps.service
 systemctl enable couch-os-autologin.service
 # Reads the BIOS settings at boot so the Control Center can show them (Lenovo only)
 systemctl enable couch-os-bios-cache.service
+# Blocks updates whose NVIDIA driver can't run this GPU (590+ dropped Maxwell/Pascal)
+systemctl enable couch-os-driver-guard.path
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop

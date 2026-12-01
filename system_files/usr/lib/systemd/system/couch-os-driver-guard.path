@@ -1,0 +1,10 @@
+[Unit]
+Description=CouchOS: check each staged update's NVIDIA driver
+
+[Path]
+# ostree creates this file whenever an update is staged for the next boot
+PathChanged=/run/ostree/staged-deployment
+Unit=couch-os-driver-guard.service
+
+[Install]
+WantedBy=multi-user.target

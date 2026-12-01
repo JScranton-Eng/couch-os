@@ -1,0 +1,6 @@
+[Unit]
+Description=CouchOS: discard updates whose NVIDIA driver can't run this GPU
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-drivers guard

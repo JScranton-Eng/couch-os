@@ -23,7 +23,7 @@ from datetime import datetime
 
 from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPixmap
-from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget,
                              QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 SHARE = "/usr/share/couch-os/center"
@@ -36,7 +36,8 @@ CFG = os.path.join(HOME, ".config", "couch-os")
 PROTONUP = "net.davidotek.pupgui2"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
 BPM = "/usr/libexec/couch-os-bpm"
-COLUMNS = 4
+COLUMNS = 5
+GAMEBOOST = "/usr/libexec/couch-os-gameboost"
 
 STYLE = """
 QWidget#root { background: #000003; color: #e8eaf2; }
@@ -60,6 +61,13 @@ QPushButton {
     font-size: 20px; padding: 14px 34px; min-width: 150px;
 }
 QPushButton:focus { border: 3px solid #19d2ff; background: #22223a; }
+QListWidget {
+    background: #10101b; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 14px;
+    font-size: 21px; padding: 8px; outline: none;
+}
+QListWidget::item { padding: 12px 16px; border-radius: 10px; }
+QListWidget::item:selected { background: #934efb; color: white; }
+QLabel#note { color: #9aa0b8; font-size: 17px; }
 """
 
 
@@ -259,10 +267,51 @@ class Choice(QDialog):
             super().keyPressEvent(ev)
 
 
+class Picker(QDialog):
+    """Big, controller-friendly list: up/down to move, A to pick, B to cancel."""
+
+    def __init__(self, parent, title, items, note=""):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(40, 32, 40, 28)
+        lay.setSpacing(18)
+        lay.addWidget(QLabel(title))
+        self.list = QListWidget()
+        self.list.addItems(items)
+        self.list.setMinimumSize(760, min(560, 70 + 58 * len(items)))
+        self.list.setCurrentRow(0)
+        self.list.itemActivated.connect(lambda _i: self.accept())
+        lay.addWidget(self.list)
+        if note:
+            n = QLabel(note)
+            n.setObjectName("note")
+            n.setWordWrap(True)
+            n.setMaximumWidth(760)
+            lay.addWidget(n)
+        self.list.setFocus()
+
+    def handle(self, action):
+        row = self.list.currentRow()
+        if action == "up":
+            self.list.setCurrentRow(max(0, row - 1))
+        elif action == "down":
+            self.list.setCurrentRow(min(self.list.count() - 1, row + 1))
+        elif action == "select":
+            self.accept()
+        elif action == "back":
+            self.reject()
+
+    def choice(self):
+        return self.list.currentRow()
+
+
 # ---------------------------------------------------------------- main window
 
 class Center(QWidget):
     admin_done = pyqtSignal(str, bool)
+    boost_done = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -272,6 +321,7 @@ class Center(QWidget):
         self.dialog = None
         self.last_pad = (0.0, "")
         self.admin_done.connect(self.on_admin_done)
+        self.boost_done.connect(self.tell)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(64, 40, 64, 30)
@@ -315,6 +365,9 @@ class Center(QWidget):
             ("apps", "package", "Reinstall Apps", self.do_apps),
             ("rollback", "undo", "Roll Back", self.do_rollback),
             ("gpu", "chip", "GPU Monitor", self.do_gpu),
+            ("boost", "gauge", "Game Boost", self.do_boost),
+            ("photoframe", "photo", "Photo Frame", lambda: run(["/usr/bin/couch-os-photoframe"])),
+            ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
             ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
         ]
         grid = QGridLayout()
@@ -326,7 +379,7 @@ class Center(QWidget):
             t.setIcon(QIcon(os.path.join(SHARE, f"{icon}.png")))
             t.setIconSize(QSize(72, 72))
             t.setText(label)
-            t.setMinimumSize(250, 165)
+            t.setMinimumSize(230, 150)
             t.setMaximumHeight(210)
             t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             t.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -444,6 +497,16 @@ class Center(QWidget):
     def tell(self, text):
         self.ask(text, yes="OK", no=None)
 
+    def pick(self, title, items, note=""):
+        """Returns the chosen index, or None."""
+        self.dialog = Picker(self, title, items, note)
+        try:
+            ok = self.dialog.exec() == QDialog.DialogCode.Accepted
+            return self.dialog.choice() if ok else None
+        finally:
+            self.dialog = None
+            self.tiles[self.index].setFocus()
+
     def admin(self, action):
         """Run a privileged action via pkexec without freezing the window."""
         def work():
@@ -525,6 +588,50 @@ class Center(QWidget):
         if self.ask("Go back to the previous CouchOS version? Use this if an update broke something. "
                     "Your games and files are not touched.", yes="Roll back"):
             self.admin("rollback")
+
+    def do_boost(self):
+        lines = [ln.split("\t", 1) for ln in output([GAMEBOOST, "list"], timeout=10).splitlines() if "\t" in ln]
+        if not lines:
+            self.tell("No installed Steam games found yet. Install a game in Steam first.")
+            return
+        g = self.pick("Game Boost: choose a game", [name for _id, name in lines])
+        if g is None:
+            return
+        appid, name = lines[g]
+        presets = [("sharp60", "Sharper upscaling + 60 fps cap"), ("sharp", "Sharper upscaling"),
+                   ("fps60", "Smooth 60 fps cap"), ("overlay", "Performance overlay (FPS, GPU temp)"),
+                   ("off", "Off (no preset)")]
+        current = output([GAMEBOOST, "get", appid])
+        labels = [label + ("   ✓ current" if key == current else "") for key, label in presets]
+        note = ("Upscaling needs GE-Proton (install it with ProtonUp-Qt) chosen under the game's "
+                "Properties → Compatibility, and the game set to full screen at a lower "
+                "resolution such as 1280x720.")
+        if current == "custom":
+            note += "\n\nThis game already has your own launch options; a preset replaces them."
+        c = self.pick(f"Game Boost: {name}", labels, note)
+        if c is None:
+            return
+        key = presets[c][0]
+        steam_up = output(["pgrep", "-x", "steam"]) != ""
+        if steam_up and not self.ask("Steam will close for a moment to save this, then Big Picture "
+                                     "reopens. Continue?", yes="Continue"):
+            return
+
+        def work():
+            if steam_up:
+                steam = shutil.which("bazzite-steam") or "steam"
+                subprocess.run([steam, "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                for _ in range(60):
+                    if subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode != 0:
+                        break
+                    time.sleep(1)
+            r = subprocess.run([GAMEBOOST, "set", appid, key], capture_output=True, text=True)
+            if steam_up:
+                run([BPM, "show"])
+            msg = (f"{presets[c][1]} is set for {name}." if r.returncode == 0
+                   else f"Couldn't change {name}: {(r.stderr or r.stdout).strip()}")
+            self.boost_done.emit(msg)
+        threading.Thread(target=work, daemon=True).start()
 
     def do_gpu(self):
         run(["konsole", "--separate", "--profile", "/usr/share/konsole/CouchOS.profile", "-e", "nvtop"])

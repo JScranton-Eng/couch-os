@@ -7,6 +7,7 @@ CouchOS controller shortcuts (hold for 1 second):
 Xbox: View + Menu / View + B. PlayStation: Share + Options / Share + Circle.
 Turn off:  systemctl --user disable --now couch-os-padshortcut
 """
+import os
 import select
 import subprocess
 import time
@@ -18,6 +19,9 @@ COOLDOWN = 2.0      # ignore repeats (Steam's virtual pad mirrors the real one)
 RESCAN = 3.0        # look for newly connected controllers this often
 BPM = "/usr/libexec/couch-os-bpm"
 WATCH = (ecodes.BTN_SELECT, ecodes.BTN_START, ecodes.BTN_EAST)
+# Controller activity marker for the photo-frame idle check (KDE's idle timer
+# doesn't count controller input)
+ACTIVITY = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-pad-activity")
 COMBOS = {
     (ecodes.BTN_SELECT, ecodes.BTN_START): [BPM, "toggle"],
     (ecodes.BTN_SELECT, ecodes.BTN_EAST): [BPM, "close"],
@@ -67,6 +71,7 @@ def main():
     pads = {}
     last_scan = float("-inf")   # scan straight away
     last_fire = {}
+    last_mark = float("-inf")
     while True:
         now = time.monotonic()
         if now - last_scan >= RESCAN:
@@ -78,7 +83,15 @@ def main():
             path = fds[fd]
             pad = pads[path]
             try:
-                for ev in pad.dev.read():
+                events = pad.dev.read()
+                if time.monotonic() - last_mark > 5:
+                    last_mark = time.monotonic()
+                    try:
+                        with open(ACTIVITY, "w"):
+                            pass
+                    except OSError:
+                        pass
+                for ev in events:
                     if ev.type == ecodes.EV_KEY and ev.code in WATCH:
                         if ev.value:
                             pad.down.add(ev.code)

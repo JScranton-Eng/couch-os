@@ -125,6 +125,14 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Close a game or window | **Hold Select + B for 1 second** (Xbox: View + B; PlayStation: Share + Circle). Frozen game? Hold it again within 10 seconds to force-quit. Big Picture and the Control Center are never closed |
 | Back to Big Picture | Hold Select + Start again, or click **Big Picture** on the taskbar |
 | Open Chrome, Moonlight, RetroDECK, YouTube or Spotify with a controller | Library → **Non-Steam** tab in Big Picture. On the desktop, Chrome, Moonlight and RetroDECK are pinned to the taskbar |
+| Family games | **SuperTuxKart** (kart racing, up to 4 players) and **GCompris** (learning activities, ages 2-10) tiles in Steam |
+| Karaoke | **Karaoke** tile (UltraStar Deluxe). Put songs in **Music → Karaoke**; USB mics work |
+| Your own movies and shows | **Kodi** tile. Add folders or network shares in Kodi's Videos menu |
+| Video calls on the TV | **Google Meet** / **Zoom** tiles (USB webcam; allow camera and mic the first time) |
+| Kids' videos | **YouTube Kids** tile |
+| Family photo slideshow | Put photos in **Pictures → Family** (or send them from your phone with KDE Connect). Starts by itself after 5 idle minutes, never during videos or games. Any button closes it. `couch-os photoframe auto off` / `couch-os photoframe minutes 10` |
+| Smoother heavy games | Control Center → **Game Boost** → pick the game → a preset (sharper upscaling, 60 fps cap, overlay). Upscaling needs GE-Proton and the game set to full screen at e.g. 1280x720 |
+| Documents and printing | **LibreOffice** in the app menu; Control Center → **Printers** to add a printer |
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
 | Update, restart, shut down, Wi-Fi, Bluetooth, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Big Picture opens on Home instead of the Library | `couch-os console home` (back to Library: `couch-os console library`) |
@@ -204,6 +212,9 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-bpm               Big Picture <-> desktop switching
   usr/libexec/couch-os-padshortcut       Controller shortcuts (hold Select + Start / Select + B)
   usr/share/couch-os/kwin/close.js       Window-manager script that closes the window in front
+  usr/bin/couch-os-photoframe            Family photo slideshow (Pictures/Family)
+  usr/libexec/couch-os-photoframe-idle   Starts it when the TV is idle
+  usr/libexec/couch-os-gameboost         Game Boost presets (edits Steam launch options safely)
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture
   usr/libexec/couch-os-theme             Applies the CouchOS desktop theme once per user
   usr/bin/couch-os-center                CouchOS Control Center (PyQt6, controller-friendly)

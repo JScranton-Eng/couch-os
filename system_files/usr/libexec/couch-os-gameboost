@@ -1,0 +1,304 @@
+#!/usr/bin/python3
+"""
+CouchOS Game Boost: one-tap performance presets for Steam games.
+
+  couch-os-gameboost list                 installed games as "appid<TAB>name"
+  couch-os-gameboost get APPID            current preset key (or "custom"/"none")
+  couch-os-gameboost set APPID PRESET     apply a preset (Steam must be closed)
+
+Presets set the game's Steam launch options. Steam must be closed while they
+are written (it rewrites localconfig.vdf on exit); the Control Center handles
+closing and reopening Steam. A backup of localconfig.vdf is kept.
+"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+STEAM_ROOTS = [os.path.join(HOME, ".local/share/Steam"), os.path.join(HOME, ".steam/steam")]
+
+PRESETS = {
+    # key: (label, launch options)
+    "sharp60": ("Sharper upscaling + 60 fps cap",
+                "WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_STRENGTH=2 "
+                "MANGOHUD_CONFIG=fps_limit=60,no_display mangohud %command%"),
+    "sharp": ("Sharper upscaling",
+              "WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_STRENGTH=2 %command%"),
+    "fps60": ("Smooth 60 fps cap",
+              "MANGOHUD_CONFIG=fps_limit=60,no_display mangohud %command%"),
+    "overlay": ("Performance overlay (FPS, GPU temp)", "mangohud %command%"),
+    "off": ("Off (no preset)", ""),
+}
+UPSCALE_NOTE = ("Upscaling works with GE-Proton: in the game set full screen and a lower resolution "
+                "(e.g. 1280x720), and pick GE-Proton under Properties → Compatibility.")
+
+
+# ------------------------------------------------------------ text VDF
+
+class VdfError(Exception):
+    pass
+
+
+def _tokens(text):
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n":
+            i += 1
+        elif c == "/" and text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j + 1
+        elif c in "{}":
+            yield c
+            i += 1
+        elif c == '"':
+            i += 1
+            buf = []
+            while i < n and text[i] != '"':
+                if text[i] == "\\" and i + 1 < n:
+                    buf.append(text[i:i + 2])
+                    i += 2
+                else:
+                    buf.append(text[i])
+                    i += 1
+            if i >= n:
+                raise VdfError("unterminated string")
+            i += 1
+            yield ("s", "".join(buf))          # raw (still escaped) text
+        elif c == "[":                          # conditional like [$WIN32]: keep as a token
+            j = text.find("]", i)
+            if j < 0:
+                raise VdfError("unterminated condition")
+            yield ("c", text[i:j + 1])
+            i = j + 1
+        else:
+            j = i
+            while j < n and text[j] not in ' \t\r\n{}"':
+                j += 1
+            yield ("s", text[i:j])
+            i = j
+
+
+def parse(text):
+    """-> list of [key, value] where value is a raw string or a nested list."""
+    toks = list(_tokens(text))
+    pos = 0
+
+    def block(top):
+        nonlocal pos
+        out = []
+        while pos < len(toks):
+            t = toks[pos]
+            if t == "}":
+                if top:
+                    raise VdfError("unexpected }")
+                pos += 1
+                return out
+            if not isinstance(t, tuple) or t[0] != "s":
+                raise VdfError(f"expected key, got {t!r}")
+            key = t[1]
+            pos += 1
+            if pos >= len(toks):
+                raise VdfError("missing value")
+            v = toks[pos]
+            if v == "{":
+                pos += 1
+                val = block(False)
+            elif isinstance(v, tuple) and v[0] == "s":
+                pos += 1
+                val = v[1]
+            else:
+                raise VdfError(f"bad value {v!r}")
+            item = [key, val]
+            if pos < len(toks) and isinstance(toks[pos], tuple) and toks[pos][0] == "c":
+                item.append(toks[pos][1])
+                pos += 1
+            out.append(item)
+        if not top:
+            raise VdfError("missing }")
+        return out
+
+    return block(True)
+
+
+def dump(items, depth=0):
+    tab = "\t" * depth
+    out = []
+    for item in items:
+        key, val = item[0], item[1]
+        cond = f" {item[2]}" if len(item) > 2 else ""
+        if isinstance(val, list):
+            out.append(f'{tab}"{key}"{cond}\n{tab}{{\n{dump(val, depth + 1)}{tab}}}\n')
+        else:
+            out.append(f'{tab}"{key}"\t\t"{val}"{cond}\n')
+    return "".join(out)
+
+
+def esc(s):
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def unesc(s):
+    return s.replace('\\"', '"').replace("\\\\", "\\")
+
+
+def child(items, key, create=False):
+    for item in items:
+        if item[0].lower() == key.lower() and isinstance(item[1], list):
+            return item[1]
+    if create:
+        new = []
+        items.append([key, new])
+        return new
+    return None
+
+
+# ------------------------------------------------------------ Steam files
+
+def steam_root():
+    for r in STEAM_ROOTS:
+        if os.path.isdir(os.path.join(r, "userdata")):
+            return r
+    return None
+
+
+def current_user_dir(root):
+    """userdata/<accountid> of the most recent Steam login."""
+    try:
+        users = parse(open(os.path.join(root, "config", "loginusers.vdf"), encoding="utf-8").read())
+        logins = child(users, "users") or []
+        best = None
+        for sid, fields in logins:
+            if not isinstance(fields, list):
+                continue
+            recent = {k.lower(): v for k, v, *_ in fields if isinstance(v, str)}.get("mostrecent")
+            if best is None or recent == "1":
+                best = sid
+        if best:
+            acct = int(best) - 76561197960265728
+            d = os.path.join(root, "userdata", str(acct))
+            if os.path.isdir(d):
+                return d
+    except (OSError, VdfError, ValueError):
+        pass
+    dirs = [d for d in glob.glob(os.path.join(root, "userdata", "*")) if os.path.basename(d).isdigit()
+            and os.path.basename(d) != "0"]
+    return max(dirs, key=os.path.getmtime) if dirs else None
+
+
+def installed_games(root):
+    libs = {os.path.join(root, "steamapps")}
+    try:
+        folders = parse(open(os.path.join(root, "steamapps", "libraryfolders.vdf"), encoding="utf-8").read())
+        for _k, v, *_ in (child(folders, "libraryfolders") or []):
+            if isinstance(v, list):
+                for kk, vv, *_ in v:
+                    if kk.lower() == "path" and isinstance(vv, str):
+                        libs.add(os.path.join(unesc(vv), "steamapps"))
+    except (OSError, VdfError):
+        pass
+    games = {}
+    skip = ("Proton", "Steam Linux Runtime", "Steamworks Common", "Steam Play")
+    for lib in libs:
+        for acf in glob.glob(os.path.join(lib, "appmanifest_*.acf")):
+            try:
+                state = child(parse(open(acf, encoding="utf-8", errors="replace").read()), "AppState") or []
+                f = {k.lower(): v for k, v, *_ in state if isinstance(v, str)}
+                name = unesc(f.get("name", ""))
+                if f.get("appid") and name and not name.startswith(skip):
+                    games[f["appid"]] = name
+            except (OSError, VdfError):
+                continue
+    return sorted(games.items(), key=lambda x: x[1].lower())
+
+
+def localconfig(user_dir):
+    return os.path.join(user_dir, "config", "localconfig.vdf")
+
+
+def app_block(tree, appid, create=False):
+    store = child(tree, "UserLocalConfigStore", create)
+    if store is None:
+        return None
+    node = store
+    for key in ("Software", "Valve", "Steam", "apps", appid):
+        node = child(node, key, create)
+        if node is None:
+            return None
+    return node
+
+
+def get_options(tree, appid):
+    block = app_block(tree, appid)
+    for item in block or []:
+        if item[0].lower() == "launchoptions" and isinstance(item[1], str):
+            return unesc(item[1])
+    return ""
+
+
+def preset_of(options):
+    for key, (_label, opts) in PRESETS.items():
+        if options.strip() == opts:
+            return key if opts else "none"
+    return "custom"
+
+
+def set_options(path, appid, options):
+    text = open(path, encoding="utf-8").read()
+    tree = parse(text)
+    block = app_block(tree, appid, create=True)
+    block[:] = [i for i in block if i[0].lower() != "launchoptions"]
+    if options:
+        block.append(["LaunchOptions", esc(options)])
+    out = dump(tree)
+    if parse(out) != tree:                      # never write something we can't read back
+        raise VdfError("round-trip check failed")
+    backup = path + ".couchos-backup"
+    if not os.path.exists(backup):
+        shutil.copyfile(path, backup)
+    tmp = path + ".couchos-tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(out)
+    os.replace(tmp, path)
+
+
+def steam_running():
+    return subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def main(argv):
+    root = steam_root()
+    if root is None:
+        print("Steam isn't set up yet.", file=sys.stderr)
+        return 1
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "list":
+        for appid, name in installed_games(root):
+            print(f"{appid}\t{name}")
+        return 0
+    user = current_user_dir(root)
+    if user is None or not os.path.exists(localconfig(user)):
+        print("No Steam user settings found yet (sign in to Steam first).", file=sys.stderr)
+        return 1
+    if cmd == "get" and len(argv) > 2:
+        print(preset_of(get_options(parse(open(localconfig(user), encoding="utf-8").read()), argv[2])))
+        return 0
+    if cmd == "set" and len(argv) > 3 and argv[3] in PRESETS:
+        if steam_running():
+            print("Close Steam first (it rewrites its settings when it exits).", file=sys.stderr)
+            return 2
+        set_options(localconfig(user), argv[2], PRESETS[argv[3]][1])
+        print(f"{PRESETS[argv[3]][0]} set for app {argv[2]}")
+        return 0
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except VdfError as exc:
+        print(f"Steam settings file not understood ({exc}); nothing was changed.", file=sys.stderr)
+        sys.exit(3)

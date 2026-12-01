@@ -89,6 +89,33 @@ case "$cmd" in
                 ;;
         esac
         ;;
+    photoframe)
+        case "${2:-start}" in
+            start)
+                exec /usr/bin/couch-os-photoframe
+                ;;
+            auto)
+                case "${3:-}" in
+                    off) mkdir -p "$HOME/.config/couch-os"; touch "$HOME/.config/couch-os/photoframe-off"
+                         echo "The photo frame won't start by itself." ;;
+                    on)  rm -f "$HOME/.config/couch-os/photoframe-off"
+                         echo "The photo frame starts after the TV has been idle." ;;
+                    *)   echo "Usage: couch-os photoframe auto on|off" ;;
+                esac
+                ;;
+            minutes)
+                if [[ "${3:-}" =~ ^[0-9]+$ ]] && (( $3 >= 1 )); then
+                    mkdir -p "$HOME/.config/couch-os"; echo "$3" > "$HOME/.config/couch-os/photoframe-minutes"
+                    echo "The photo frame starts after $3 idle minutes."
+                else
+                    echo "Usage: couch-os photoframe minutes N   (N = 1 or more)"
+                fi
+                ;;
+            *)
+                echo "Usage: couch-os photoframe [start] | auto on|off | minutes N"
+                ;;
+        esac
+        ;;
     remote)
         # Tailscale: private network so you (or Moonlight) can reach this box
         # from anywhere. Sign-in happens on your phone or another computer.
@@ -151,6 +178,9 @@ CouchOS commands:
   couch-os console on     Auto-login straight into Big Picture (default)
   couch-os console home   Start on Big Picture's Home screen
   couch-os console library  Start on the Big Picture Library (default)
+  couch-os photoframe     Start the family photo slideshow (photos: Pictures/Family)
+  couch-os photoframe auto on|off   Start it by itself when the TV is idle (default on)
+  couch-os photoframe minutes N     Idle minutes before it starts (default 5)
   couch-os remote setup   Turn on remote access (Tailscale) and sign in with your phone
   couch-os remote status  Show the remote-access address
   couch-os remote off     Pause remote access

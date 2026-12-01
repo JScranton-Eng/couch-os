@@ -47,6 +47,14 @@ APPS = [
      "args": "run rocks.shy.VacuumTube", "needs": "rocks.shy.VacuumTube", "tag": "CouchOS Apps"},
     {"key": "spotify", "name": "Spotify", "exe": FLATPAK,
      "args": "run com.spotify.Client", "needs": "com.spotify.Client", "tag": "CouchOS Apps"},
+    {"key": "supertuxkart", "name": "SuperTuxKart", "exe": FLATPAK,
+     "args": "run net.supertuxkart.SuperTuxKart", "needs": "net.supertuxkart.SuperTuxKart", "tag": "CouchOS Apps"},
+    {"key": "gcompris", "name": "GCompris", "exe": FLATPAK,
+     "args": "run org.kde.gcompris", "needs": "org.kde.gcompris", "tag": "CouchOS Apps"},
+    {"key": "karaoke", "name": "Karaoke", "exe": FLATPAK,
+     "args": "run eu.usdx.UltraStarDeluxe", "needs": "eu.usdx.UltraStarDeluxe", "tag": "CouchOS Apps"},
+    {"key": "kodi", "name": "Kodi", "exe": FLATPAK,
+     "args": "run tv.kodi.Kodi", "needs": "tv.kodi.Kodi", "tag": "CouchOS Apps"},
     # System
     {"key": "center", "name": "Control Center", "exe": "/usr/bin/couch-os-center",
      "args": "--fullscreen", "tag": "CouchOS System"},
@@ -280,8 +288,24 @@ def install_intro_movie():
         return
 
 
+def family_folders():
+    """Pictures/Family for the Photo Frame, and Music/Karaoke pointing at the
+    karaoke app's song folder (it only reads songs from inside its sandbox)."""
+    os.makedirs(os.path.join(HOME, "Pictures", "Family"), exist_ok=True)
+    songs = os.path.join(HOME, ".var/app/eu.usdx.UltraStarDeluxe/.ultrastardx/songs")
+    link = os.path.join(HOME, "Music", "Karaoke")
+    if installed("eu.usdx.UltraStarDeluxe") and not os.path.lexists(link):
+        try:
+            os.makedirs(songs, exist_ok=True)
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(songs, link)
+        except OSError as exc:
+            print(f"Couldn't make the Karaoke songs shortcut: {exc}", file=sys.stderr)
+
+
 def main():
     install_intro_movie()
+    family_folders()
     if steam_running():
         print("Steam is running; skipping (it would overwrite the library file).")
         return 0

@@ -254,6 +254,31 @@ def icon_mask(kind, size):
         for t in (0.36, 0.5, 0.64):
             for a, b in (((t, 0.08), (t, 0.24)), ((t, 0.76), (t, 0.92)), ((0.08, t), (0.24, t)), ((0.76, t), (0.92, t))):
                 d.line([S * a[0], S * a[1], S * b[0], S * b[1]], fill=255, width=round(lw * 0.7))
+    elif kind == "photo":
+        d.rounded_rectangle([S * 0.1, S * 0.18, S * 0.9, S * 0.82], radius=S * 0.06, outline=255, width=lw)
+        d.polygon([(S * 0.16, S * 0.76), (S * 0.42, S * 0.44), (S * 0.6, S * 0.64), (S * 0.7, S * 0.54),
+                   (S * 0.84, S * 0.76)], fill=255)
+        d.ellipse([S * 0.62, S * 0.27, S * 0.76, S * 0.41], fill=255)
+    elif kind == "gauge":
+        d.arc([S * 0.1, S * 0.18, S * 0.9, S * 0.98], start=180, end=360, fill=255, width=lw)
+        import math
+        a = math.radians(-40)
+        d.line([c, S * 0.58, c + S * 0.3 * math.cos(a), S * 0.58 + S * 0.3 * math.sin(a)], fill=255, width=lw)
+        d.ellipse([c - lw, S * 0.58 - lw, c + lw, S * 0.58 + lw], fill=255)
+    elif kind == "printer":
+        d.rectangle([S * 0.28, S * 0.1, S * 0.72, S * 0.36], outline=255, width=lw)
+        d.rounded_rectangle([S * 0.1, S * 0.36, S * 0.9, S * 0.7], radius=S * 0.06, outline=255, width=lw)
+        d.rectangle([S * 0.28, S * 0.58, S * 0.72, S * 0.9], fill=0, outline=255, width=lw)
+        d.line([S * 0.36, S * 0.7, S * 0.64, S * 0.7], fill=255, width=round(lw * 0.6))
+        d.line([S * 0.36, S * 0.8, S * 0.58, S * 0.8], fill=255, width=round(lw * 0.6))
+    elif kind == "mic":
+        d.rounded_rectangle([S * 0.38, S * 0.08, S * 0.62, S * 0.56], radius=S * 0.12, fill=255)
+        d.arc([S * 0.26, S * 0.26, S * 0.74, S * 0.7], start=0, end=180, fill=255, width=lw)
+        d.line([c, S * 0.7, c, S * 0.88], fill=255, width=lw)
+        d.line([S * 0.36, S * 0.9, S * 0.64, S * 0.9], fill=255, width=lw)
+    elif kind == "video":
+        d.rounded_rectangle([S * 0.08, S * 0.28, S * 0.66, S * 0.72], radius=S * 0.08, outline=255, width=lw)
+        d.polygon([(S * 0.7, S * 0.44), (S * 0.92, S * 0.3), (S * 0.92, S * 0.7), (S * 0.7, S * 0.56)], fill=255)
     elif kind == "help":
         d.ellipse(box, outline=255, width=lw)
         fnt = ImageFont.truetype(FONT, round(S * 0.5))
@@ -555,7 +580,9 @@ def main():
 
     tiles = [("chrome", "Google Chrome", None), ("moonlight", "Moonlight", None),
              ("retrodeck", "RetroDECK", None), ("youtube", "YouTube", None),
-             ("spotify", "Spotify", None), ("family", "Family Settings", "family")]
+             ("spotify", "Spotify", None), ("family", "Family Settings", "family"),
+             ("supertuxkart", "SuperTuxKart", None), ("gcompris", "GCompris", None),
+             ("karaoke", "Karaoke", "mic"), ("kodi", "Kodi", "tv")]
     # (Update, Restart, Shut Down, Wi-Fi, Bluetooth, Remote Access and ProtonUp-Qt
     #  live in the Control Center, so they have no Steam tiles.)
     # Couch apps (websites) from system_files/usr/share/couch-os/webapps
@@ -573,7 +600,7 @@ def main():
     center = os.path.join(ROOT, "system_files/usr/share/couch-os/center")
     os.makedirs(center, exist_ok=True)
     for kind in ("tv", "update", "restart", "shutdown", "wifi", "bluetooth", "phone", "remote",
-                 "gamepad", "grid", "atom", "package", "undo", "chip", "help"):
+                 "gamepad", "grid", "atom", "package", "undo", "chip", "help", "photo", "gauge", "printer"):
         gradient_icon(kind, 112).save(os.path.join(center, f"{kind}.png"), optimize=True)
     couch_icon(256).save(os.path.join(center, "couchos.png"), optimize=True)
     steam_tile(600, 900, "Control Center", "grid").save(os.path.join(ART, "center-portrait.png"), optimize=True)

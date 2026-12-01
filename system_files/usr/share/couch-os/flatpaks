@@ -26,3 +26,16 @@ com.spotify.Client
 
 # ProtonUp-Qt: one-click installs of GE-Proton (fixes many Windows games).
 net.davidotek.pupgui2
+
+# Family games: kart racing (up to 4 players) and educational activities (ages 2-10)
+net.supertuxkart.SuperTuxKart
+org.kde.gcompris
+
+# Karaoke. Songs go in ~/Music/Karaoke (a shortcut CouchOS creates)
+eu.usdx.UltraStarDeluxe
+
+# Kodi: movies, shows and music from your own files or network shares
+tv.kodi.Kodi
+
+# LibreOffice: documents, spreadsheets, homework
+org.libreoffice.LibreOffice

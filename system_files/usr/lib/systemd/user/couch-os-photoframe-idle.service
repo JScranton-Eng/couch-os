@@ -1,0 +1,12 @@
+[Unit]
+Description=CouchOS Photo Frame: family slideshow when the TV is idle
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-photoframe-idle
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

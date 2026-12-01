@@ -1,0 +1,89 @@
+#!/usr/bin/python3
+"""
+CouchOS: start the Photo Frame when the TV has been idle.
+Conditions: no keyboard/mouse input (KDE idle time) and no controller input
+for N minutes, nothing keeping the screen awake (videos, games), and no Steam
+game running.
+  Off:     couch-os photoframe auto off      (~/.config/couch-os/photoframe-off)
+  Minutes: couch-os photoframe minutes 10    (~/.config/couch-os/photoframe-minutes)
+"""
+import os
+import re
+import subprocess
+import time
+
+HOME = os.path.expanduser("~")
+CFG = os.path.join(HOME, ".config", "couch-os")
+ACTIVITY = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-pad-activity")
+DEFAULT_MINUTES = 5
+CHECK_EVERY = 20
+
+
+def minutes():
+    try:
+        return max(1, int(open(os.path.join(CFG, "photoframe-minutes")).read().strip()))
+    except (OSError, ValueError):
+        return DEFAULT_MINUTES
+
+
+def gdbus(*args):
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", *args], capture_output=True, text=True, timeout=5)
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def desktop_idle_seconds():
+    out = gdbus("--dest", "org.freedesktop.ScreenSaver", "--object-path", "/org/freedesktop/ScreenSaver",
+                "--method", "org.freedesktop.ScreenSaver.GetSessionIdleTime")
+    m = re.search(r"(\d+)", out or "")
+    return int(m.group(1)) if m else None
+
+
+def screen_kept_awake():
+    out = gdbus("--dest", "org.freedesktop.PowerManagement", "--object-path",
+                "/org/freedesktop/PowerManagement/Inhibit", "--method",
+                "org.freedesktop.PowerManagement.Inhibit.HasInhibit")
+    return out is not None and "true" in out
+
+
+def controller_idle_seconds():
+    try:
+        return time.time() - os.path.getmtime(ACTIVITY)
+    except OSError:
+        return float("inf")
+
+
+def running(pattern):
+    return subprocess.run(["pgrep", "-f", pattern], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def steam_game_running():
+    return subprocess.run(["pgrep", "-f", "reaper SteamLaunch"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def should_start(limit):
+    if os.path.exists(os.path.join(CFG, "photoframe-off")):
+        return False
+    idle = desktop_idle_seconds()
+    if idle is None or idle < limit:
+        return False
+    if controller_idle_seconds() < limit:
+        return False
+    if screen_kept_awake() or steam_game_running() or running("couch-os-photoframe$|/usr/bin/couch-os-photoframe"):
+        return False
+    return True
+
+
+def main():
+    while True:
+        time.sleep(CHECK_EVERY)
+        limit = minutes() * 60
+        if should_start(limit):
+            subprocess.Popen(["/usr/bin/couch-os-photoframe"], start_new_session=True)
+            time.sleep(limit)            # don't re-trigger straight after it closes
+
+
+if __name__ == "__main__":
+    main()

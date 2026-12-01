@@ -22,6 +22,10 @@ case "${1:-}" in
         rm -f /var/lib/couch-os/flatpaks.sha256
         systemctl restart --no-block couch-os-firstboot-apps.service
         ;;
+    erase)
+        # Interactive; never offers the drive CouchOS runs from
+        exec /usr/libexec/couch-os-erase
+        ;;
     bios-dump)
         exec /usr/libexec/couch-os-bios dump
         ;;
@@ -31,7 +35,7 @@ case "${1:-}" in
         exec /usr/libexec/couch-os-bios set "$@"
         ;;
     *)
-        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|bios-dump|bios-set NAME VALUE..." >&2
+        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|erase|bios-dump|bios-set NAME VALUE..." >&2
         exit 2
         ;;
 esac

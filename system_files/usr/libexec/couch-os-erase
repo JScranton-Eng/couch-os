@@ -1,0 +1,256 @@
+#!/usr/bin/python3
+"""CouchOS Drive Eraser: completely erase a drive and format it fresh.
+
+Run as root (the app menu entry asks for your password). The drive CouchOS
+runs from is never offered. Nothing is erased until you type the drive's
+name to confirm.
+
+  couch-os-erase            interactive
+  couch-os-erase --list     show the drives that could be erased, then exit
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+SYSTEM_MOUNTS = ["/", "/sysroot", "/boot", "/boot/efi", "/var", "/var/home", "/etc", "/usr"]
+BOLD, CYAN, YELLOW, RED, DIM, END = "\033[1;97m", "\033[1;96m", "\033[1;93m", "\033[1;91m", "\033[2m", "\033[0m"
+
+FORMATS = [  # key, menu text, mkfs tool, partition type, max label length
+    ("exfat", "exFAT  - works on Windows, Mac, Linux, TVs and consoles (recommended)", "mkfs.exfat", "7", 11),
+    ("ntfs", "NTFS   - Windows drives, large files", "mkfs.ntfs", "7", 32),
+    ("ext4", "ext4   - Linux only (CouchOS, Steam games library)", "mkfs.ext4", "83", 16),
+]
+
+
+def out(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def sh(cmd, quiet=False):
+    r = subprocess.run(cmd, capture_output=quiet, text=True)
+    return r.returncode == 0
+
+
+def human(n):
+    for unit, size in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6)):
+        if n >= size:
+            return f"{n / size:.0f} {unit}" if n / size >= 10 else f"{n / size:.1f} {unit}"
+    return f"{n} B"
+
+
+def disks():
+    data = json.loads(out(["lsblk", "-J", "-b", "-o",
+                           "NAME,PATH,SIZE,MODEL,VENDOR,TRAN,RM,TYPE,MOUNTPOINTS,FSTYPE,LABEL,ROTA,DISC-MAX"]) or "{}")
+    return [d for d in data.get("blockdevices", []) if d.get("type") == "disk"]
+
+
+def system_disks():
+    """Every whole disk behind the running system. Empty set = couldn't tell."""
+    found = set()
+    sources = [out(["findmnt", "-n", "-o", "SOURCE", "--target", m]) for m in SYSTEM_MOUNTS]
+    try:
+        with open("/proc/swaps") as fh:
+            sources += [line.split()[0] for line in fh.readlines()[1:]]
+    except OSError:
+        pass
+    for src in sources:
+        src = re.sub(r"\[.*\]$", "", src or "")
+        if not src.startswith("/dev/"):
+            continue
+        for line in out(["lsblk", "-n", "-s", "-o", "PATH,TYPE", src]).splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == "disk":
+                found.add(parts[0])
+    return found
+
+
+def candidates():
+    system = system_disks()
+    if not system:
+        sys.exit(f"{RED}Couldn't work out which drive CouchOS runs from, so nothing will be "
+                 f"offered. Stopping to be safe.{END}")
+    keep = []
+    for d in disks():
+        if d["path"] in system or re.match(r"/dev/(zram|loop|sr|ram|nbd)", d["path"]) or not d.get("size"):
+            continue
+        keep.append(d)
+    return keep, system
+
+
+def kind(d):
+    tran = (d.get("tran") or "").lower()
+    if tran == "usb":
+        return "USB SSD" if not d.get("rota") and int(d.get("disc-max") or 0) > 0 else "USB drive"
+    if tran == "nvme":
+        return "NVMe SSD"
+    return "hard drive" if d.get("rota") else "SSD"
+
+
+def describe(d):
+    name = " ".join(x for x in ((d.get("vendor") or "").strip(), (d.get("model") or "").strip()) if x) or "Drive"
+    parts = [c for c in d.get("children") or [] if c.get("type") == "part"]
+    labels = ", ".join(f"{c.get('label') or 'no name'} ({c.get('fstype') or 'empty'})" for c in parts)
+    return f"{name}, {human(d['size'])} {kind(d)} ({os.path.basename(d['path'])})", labels
+
+
+def ask(prompt, default=""):
+    try:
+        v = input(prompt).strip()
+    except EOFError:
+        sys.exit(1)
+    return v or default
+
+
+def choose(title, options, default=1):
+    print(f"\n{BOLD}{title}{END}")
+    for i, o in enumerate(options, 1):
+        print(f"   {i}) {o}")
+    while True:
+        v = ask(f"   Choose 1-{len(options)} [{default}], or q to quit: ", str(default))
+        if v.lower() == "q":
+            sys.exit("Nothing was changed.")
+        if v.isdigit() and 1 <= int(v) <= len(options):
+            return int(v) - 1
+
+
+def mounted(d):
+    pts = []
+    for node in [d] + (d.get("children") or []):
+        pts += [m for m in node.get("mountpoints") or [] if m]
+    return pts
+
+
+def unmount_all(d):
+    for node in (d.get("children") or []) + [d]:
+        for m in node.get("mountpoints") or []:
+            if m and not sh(["umount", m], quiet=True):
+                sh(["umount", "-l", m], quiet=True)
+    sh(["udevadm", "settle"], quiet=True)
+
+
+def zero_fill(path, size):
+    """Overwrite the whole drive with zeros, showing progress."""
+    print(f"\n   Writing zeros over all {human(size)}. A USB 3 stick takes roughly 10-40 minutes;")
+    print("   USB 2 can take a few hours. Leave it plugged in.\n")
+    start = time.time()
+    r = subprocess.run(["dd", "if=/dev/zero", f"of={path}", "bs=4M", f"count={size}",
+                        "iflag=count_bytes", "oflag=direct", "status=progress", "conv=fsync"])
+    ok = r.returncode == 0
+    print(f"\n   Done in {int((time.time() - start) / 60)} min." if ok else "")
+    return ok
+
+
+def ssd_erase(path):
+    """Ask the SSD to discard every block (TRIM the whole drive)."""
+    print("\n   Asking the SSD to erase every block (usually under a minute)...")
+    return sh(["blkdiscard", "-f", path]) or sh(["blkdiscard", path])
+
+
+def partition_and_format(d, fmt, label):
+    key, _, tool, ptype, _ = fmt
+    path = d["path"]
+    sh(["wipefs", "-a", path], quiet=True)
+    table = f"label: dos\n,,{ptype}\n"
+    r = subprocess.run(["sfdisk", "--quiet", "--wipe", "always", path], input=table, text=True)
+    if r.returncode != 0:
+        return False
+    sh(["partprobe", path], quiet=True)
+    sh(["udevadm", "settle"], quiet=True)
+    part = path + ("p1" if path[-1].isdigit() else "1")
+    for _ in range(20):
+        if os.path.exists(part):
+            break
+        time.sleep(0.5)
+    uid = int(os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or 1000)
+    try:
+        import pwd
+        gid = pwd.getpwuid(uid).pw_gid
+    except (KeyError, ImportError):
+        gid = uid
+    cmd = {
+        "exfat": [tool, "-L", label, part],
+        "ntfs": [tool, "-f", "-L", label, part],
+        "ext4": [tool, "-F", "-L", label, "-E", f"root_owner={uid}:{gid}", part],
+    }[key]
+    print(f"\n   Formatting as {key} with the name \"{label}\"...")
+    ok = subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode == 0
+    sh(["udevadm", "settle"], quiet=True)
+    return ok
+
+
+def main():
+    if "--list" in sys.argv:
+        ds, system = candidates()
+        print("CouchOS drive (never offered): " + ", ".join(sorted(system)))
+        for d in ds:
+            print("  " + " - ".join(x for x in describe(d) if x))
+        return 0
+    if os.geteuid() != 0:
+        sys.exit("Open Drive Eraser from the app menu (it asks for your password).")
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(f"\n{YELLOW}Stopped.{END} If it stopped while "
+                                                     "erasing, run Drive Eraser again to finish."))
+    os.system("clear")
+    print(f"\n   {BOLD}CouchOS Drive Eraser{END}")
+    print("   Completely erases a drive and formats it fresh. Your CouchOS drive is never listed.")
+
+    ds, _ = candidates()
+    if not ds:
+        print(f"\n   {YELLOW}No other drives found.{END} Plug in the drive, wait a few seconds, then reopen.")
+        ask("\n   Press Enter to close. ")
+        return 0
+    opts = []
+    for d in ds:
+        title, labels = describe(d)
+        opts.append(title + (f"\n        {DIM}now holds: {labels}{END}" if labels else ""))
+    d = ds[choose("Which drive?", opts)]
+    title, _ = describe(d)
+    is_ssd = not d.get("rota") and int(d.get("disc-max") or 0) > 0
+
+    full = choose("How thoroughly?", [
+        "Complete erase - nothing recoverable" + (" (SSD erase, fast)" if is_ssd else " (writes zeros over everything, slow)"),
+        "Quick - just wipe and reformat (old files could be recovered with special tools)",
+    ]) == 0
+
+    avail = [f for f in FORMATS if shutil.which(f[2])]
+    fmt = avail[choose("Format it as?", [f[1] for f in avail])]
+    default = "COUCHUSB" if (d.get("tran") or "") == "usb" else "COUCHDRIVE"
+    label = ask(f"\n   {BOLD}Drive name{END} [{default}]: ", default)
+    label = re.sub(r"[^A-Za-z0-9 _-]", "", label)[:fmt[4]] or default
+
+    short = os.path.basename(d["path"])
+    print(f"\n   {RED}Everything on this drive will be destroyed:{END}")
+    print(f"   {BOLD}{title}{END}")
+    if mounted(d):
+        print(f"   {DIM}It's open right now; it will be closed first.{END}")
+    print(f"   Then: {'complete erase' if full else 'quick wipe'}, format {fmt[0]}, named \"{label}\".")
+    if ask(f"\n   Type {BOLD}{short}{END} to erase it, or anything else to cancel: ") != short:
+        print("\n   Cancelled. Nothing was changed.")
+        ask("\n   Press Enter to close. ")
+        return 0
+
+    unmount_all(d)
+    if full:
+        done = ssd_erase(d["path"]) if is_ssd else False
+        if is_ssd and not done:
+            print(f"   {YELLOW}This SSD (or its USB adapter) doesn't support the erase command.{END}")
+        if not done and not zero_fill(d["path"], d["size"]):
+            print(f"\n   {RED}Erasing failed.{END} The drive may be failing or was unplugged.")
+            ask("\n   Press Enter to close. ")
+            return 1
+    if not partition_and_format(d, fmt, label):
+        print(f"\n   {RED}Formatting failed.{END} Unplug the drive, plug it back in, and try again.")
+        ask("\n   Press Enter to close. ")
+        return 1
+    print(f"\n   {CYAN}Finished.{END} \"{label}\" is empty and ready to use. You can unplug it now.")
+    ask("\n   Press Enter to close. ")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Drive Eraser
+GenericName=Erase and format a drive
+Comment=Completely erase a USB stick or extra drive and format it fresh
+Exec=konsole --separate --profile /usr/share/konsole/CouchOS.profile -e pkexec /usr/libexec/couch-os-admin erase
+Icon=drive-removable-media
+Terminal=false
+Categories=System;Utility;
+Keywords=erase;wipe;format;usb;ssd;drive;

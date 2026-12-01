@@ -23,7 +23,8 @@ chmod 0755 \
     /usr/libexec/couch-os-photoframe-idle \
     /usr/libexec/couch-os-gameboost \
     /usr/libexec/couch-os-bios \
-    /usr/libexec/couch-os-drivers
+    /usr/libexec/couch-os-drivers \
+    /usr/libexec/couch-os-erase
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -42,6 +43,8 @@ python3 -c "import evdev"
 dnf5 install -y python3-pyqt6-base kde-connect
 # Printer setup page used by the Control Center's Printers tile
 dnf5 install -y --skip-unavailable print-manager
+# Drive Eraser: exFAT and NTFS formatting
+dnf5 install -y --skip-unavailable exfatprogs ntfsprogs
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)

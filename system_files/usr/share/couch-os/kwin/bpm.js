@@ -1,11 +1,12 @@
-// CouchOS: hide / show the Steam Big Picture window (run by couch-os-bpm).
-// MODE is filled in by couch-os-bpm: toggle | show | hide
+// CouchOS: hide / show a window by its title (run by couch-os-bpm).
+// MODE and CAPTION are filled in by couch-os-bpm. MODE: toggle | show | hide
 var MODE = "%MODE%";
+var CAPTION = "%CAPTION%";
 var bpm = null;
 var wins = workspace.windowList();
 for (var i = 0; i < wins.length; i++) {
     var caption = wins[i].caption || "";
-    if (caption.indexOf("Steam Big Picture Mode") !== -1) {
+    if (caption.indexOf(CAPTION) !== -1) {
         bpm = wins[i];
         break;
     }

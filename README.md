@@ -117,7 +117,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 
 | Want to... | Do this |
 |---|---|
-| Change settings without a terminal | **CouchOS Control Center**: taskbar (next to Big Picture), the app menu, or its Steam tile. Works with a controller |
+| Change settings without a terminal | **CouchOS Control Center**. It opens behind Big Picture at login, so hold Select + Start to reach it; B goes back to Big Picture. Also on the taskbar, in the app menu and as a Steam tile. Turn off the login behaviour: `couch-os center autostart off` |
 | Update | Automatic. Bazzite's updater pulls your newest image in the background and applies it on reboot. To do it now: `couch-os update` |
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |

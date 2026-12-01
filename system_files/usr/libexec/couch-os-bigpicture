@@ -3,21 +3,29 @@
 # console, then jumps to the Library.
 #   Turn console mode off:     couch-os console off
 #   Open on Big Picture Home:  couch-os console home   (back: couch-os console library)
+#   Control Center behind it:  on by default; couch-os center autostart off
 [[ -f "$HOME/.config/couch-os/console-off" ]] && exit 0
 
 # Give the desktop a moment to finish loading
 sleep 3
 
+# CouchOS Control Center waits behind Big Picture (Select + Start shows it)
+if [[ ! -f "$HOME/.config/couch-os/center-autostart-off" ]]; then
+    /usr/bin/couch-os-center &
+    sleep 2
+fi
+
 /usr/bin/bazzite-steam steam://open/bigpicture &
 STEAM_PID=$!
 
+# Wait for the Big Picture window (up to 90 s) and make sure it's in front
+for _ in $(seq 1 90); do
+    /usr/libexec/couch-os-bpm exists && break
+    sleep 1
+done
+/usr/libexec/couch-os-bpm show
 if [[ ! -f "$HOME/.config/couch-os/start-home" ]]; then
-    # Wait for the Big Picture window (up to 90 s), let the intro movie and
-    # Home screen finish loading, then go to the Library
-    for _ in $(seq 1 90); do
-        /usr/libexec/couch-os-bpm exists && break
-        sleep 1
-    done
+    # Let the intro movie and Home screen finish loading, then go to the Library
     sleep "${COUCHOS_LIBRARY_DELAY:-10}"
     /usr/libexec/couch-os-bpm library
 fi

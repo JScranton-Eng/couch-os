@@ -6,6 +6,7 @@ CouchOS: switch between Steam Big Picture and the desktop.
   couch-os-bpm show      Bring Big Picture up (start Steam in it if needed)
   couch-os-bpm hide      Back to the desktop (Big Picture keeps running)
   couch-os-bpm exists    Exit 0 if a Big Picture window is open
+  couch-os-bpm focus-center  Bring the CouchOS Control Center to the front
   couch-os-bpm library   Jump to the Big Picture Library (focuses Big Picture,
                          then presses Menu -> Down -> Select on a virtual keyboard)
 
@@ -21,6 +22,7 @@ import tempfile
 import time
 
 CAPTION = "Steam Big Picture Mode"
+CENTER_CAPTION = "CouchOS Control Center"
 KWIN_TEMPLATE = "/usr/share/couch-os/kwin/bpm.js"
 SCRIPT_NAME = "couchos-bpm"
 
@@ -54,8 +56,9 @@ def bpm_exists():
     return CAPTION.lower() in r.stdout.lower()
 
 
-def run_kwin(mode):
-    src = open(KWIN_TEMPLATE, encoding="utf-8").read().replace("%MODE%", mode)
+def run_kwin(mode, caption=CAPTION):
+    src = (open(KWIN_TEMPLATE, encoding="utf-8").read()
+           .replace("%MODE%", mode).replace("%CAPTION%", caption))
     fd, path = tempfile.mkstemp(prefix="couchos-bpm-", suffix=".js")
     with os.fdopen(fd, "w") as fh:
         fh.write(src)
@@ -118,6 +121,8 @@ def main(argv):
     if mode == "library":
         open_library()
         return 0
+    if mode == "focus-center":
+        return 0 if run_kwin("show", CENTER_CAPTION) else 1
     if mode not in ("toggle", "show", "hide"):
         print(__doc__.strip())
         return 2

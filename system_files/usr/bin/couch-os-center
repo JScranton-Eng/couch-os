@@ -12,6 +12,7 @@ Only one copy runs: opening it again brings the existing window forward.
 B / Esc goes back to Big Picture when it is open, otherwise closes.
 """
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -35,6 +36,8 @@ ADMIN = "/usr/libexec/couch-os-admin"
 HOME = os.path.expanduser("~")
 CFG = os.path.join(HOME, ".config", "couch-os")
 PROTONUP = "net.davidotek.pupgui2"
+BIOS = "/usr/libexec/couch-os-bios"
+BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
 BPM = "/usr/libexec/couch-os-bpm"
 COLUMNS = 5
@@ -285,7 +288,7 @@ class Choice(QDialog):
 class Picker(QDialog):
     """Big, controller-friendly list: up/down to move, A to pick, B to cancel."""
 
-    def __init__(self, parent, title, items, note=""):
+    def __init__(self, parent, title, items, note="", width=640):
         super().__init__(parent)
         self.setModal(True)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
@@ -295,7 +298,7 @@ class Picker(QDialog):
         lay.addWidget(QLabel(title))
         self.list = QListWidget()
         self.list.addItems(items)
-        self.list.setMinimumSize(px(640), px(min(400, 50 + 44 * len(items))))
+        self.list.setMinimumSize(px(width), px(min(400, 50 + 44 * len(items))))
         self.list.setCurrentRow(0)
         self.list.itemActivated.connect(lambda _i: self.accept())
         lay.addWidget(self.list)
@@ -303,7 +306,7 @@ class Picker(QDialog):
             n = QLabel(note)
             n.setObjectName("note")
             n.setWordWrap(True)
-            n.setMaximumWidth(px(640))
+            n.setMaximumWidth(px(width))
             lay.addWidget(n)
         self.list.setFocus()
 
@@ -383,6 +386,7 @@ class Center(QWidget):
             ("boost", "gauge", "Game Boost", self.do_boost),
             ("photoframe", "photo", "Photo Frame", lambda: run(["/usr/bin/couch-os-photoframe"])),
             ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
+            ("bios", "sliders", "BIOS Settings", self.do_bios),
             ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
         ]
         grid = QGridLayout()
@@ -512,9 +516,9 @@ class Center(QWidget):
     def tell(self, text):
         self.ask(text, yes="OK", no=None)
 
-    def pick(self, title, items, note=""):
+    def pick(self, title, items, note="", width=640):
         """Returns the chosen index, or None."""
-        self.dialog = Picker(self, title, items, note)
+        self.dialog = Picker(self, title, items, note, width)
         try:
             ok = self.dialog.exec() == QDialog.DialogCode.Accepted
             return self.dialog.choice() if ok else None
@@ -522,17 +526,24 @@ class Center(QWidget):
             self.dialog = None
             self.tiles[self.index].setFocus()
 
-    def admin(self, action):
+    def admin(self, action, *args):
         """Run a privileged action via pkexec without freezing the window."""
         def work():
             try:
-                ok = subprocess.run(["pkexec", ADMIN, action], timeout=600).returncode == 0
+                r = subprocess.run(["pkexec", ADMIN, action, *args], timeout=600,
+                                   capture_output=True, text=True)
+                self.admin_returncode = r.returncode
+                self.admin_output = (r.stderr or r.stdout).strip()
             except (OSError, subprocess.TimeoutExpired):
-                ok = False
+                self.admin_returncode, self.admin_output = -1, ""
+            ok = self.admin_returncode == 0
             self.admin_done.emit(action, ok)
         threading.Thread(target=work, daemon=True).start()
 
     def on_admin_done(self, action, ok):
+        if action.startswith("bios-"):
+            self.on_bios_done(action, ok)
+            return
         if not ok:
             self.tell("That didn't go through (wrong password or cancelled). Nothing was changed.")
             return
@@ -647,6 +658,140 @@ class Center(QWidget):
                    else f"Couldn't change {name}: {(r.stderr or r.stdout).strip()}")
             self.boost_done.emit(msg)
         threading.Thread(target=work, daemon=True).start()
+
+    # ---- BIOS settings
+    def bios_settings(self):
+        """(settings list from couch-os-bios, snapshot dict or None)"""
+        try:
+            spec = importlib.util.spec_from_loader("couchos_bios", loader=None)
+            mod = importlib.util.module_from_spec(spec)
+            with open(BIOS) as fh:
+                exec(compile(fh.read(), BIOS, "exec"), mod.__dict__)
+            return mod, mod.load_cache()
+        except (OSError, SyntaxError):
+            return None, None
+
+    def do_bios(self):
+        mod, data = self.bios_settings()
+        if mod is None:
+            self.tell("The BIOS tool is missing from this build.")
+            return
+        if data is None:
+            if self.ask("CouchOS hasn't read your BIOS settings yet. Read them now? "
+                        "(Asks for your password.)", yes="Read"):
+                self.admin("bios-dump")
+            return
+        if not data.get("available"):
+            if self.ask("This PC's BIOS doesn't let CouchOS change settings. "
+                        "Restart into BIOS setup instead?", yes="Restart into BIOS", no="Cancel"):
+                run(["systemctl", "reboot", "--firmware-setup"])
+            return
+        st = data["settings"]
+        shown = [s for s in mod.SETTINGS if s["name"] in st]
+        todo = [(s["name"], s["rec"]) for s in shown
+                if s["rec"] and st[s["name"]]["current"] != s["rec"]
+                and s["rec"] in st[s["name"]]["possible"]]
+        items, actions = [], []
+        if todo:
+            items.append(f"Apply all recommended ({len(todo)} change{'s' if len(todo) > 1 else ''})")
+            actions.append(("all", todo))
+        else:
+            items.append("All settings match the recommended ones   ✓")
+            actions.append(("none", None))
+        for s in shown:
+            cur = st[s["name"]]["current"] or "?"
+            if st[s["name"]].get("pending"):
+                cur += " (after restart)"
+            mark = ""
+            if s["rec"]:
+                mark = "   ✓" if st[s["name"]]["current"] == s["rec"] else f"   → {s['rec']}"
+            items.append(f"{s['label']}:  {cur}{mark}")
+            actions.append(("one", s))
+        if mod.ALARM_MODE in st and mod.ALARM_TIME in st:
+            items.append(f"Scheduled power-on:  {mod.alarm_text(data)}")
+            actions.append(("alarm", None))
+        items.append("Restart into BIOS setup")
+        actions.append(("setup", None))
+        note = ("✓ matches the recommended setting, → shows the recommendation. Changes are saved "
+                "in the BIOS and take effect at the next restart. Storage, boot mode, Secure Boot "
+                "and memory settings stay in BIOS setup (F1 at power-on).")
+        if data.get("pending_reboot"):
+            note = "Changes are waiting for a restart.\n\n" + note
+        c = self.pick("BIOS Settings", items, note, width=900)
+        if c is None:
+            return
+        kind, arg = actions[c]
+        if kind == "none":
+            self.tell("Everything already matches the CouchOS recommendations.")
+        elif kind == "all":
+            labels = {s["name"]: s["label"] for s in mod.SETTINGS}
+            lines = "\n".join(f"•  {labels[n]}: {v}" for n, v in arg)
+            if self.ask(f"Change these BIOS settings?\n\n{lines}\n\nThey take effect at the next restart.",
+                        yes="Change"):
+                self.bios_set([x for pair in arg for x in pair])
+        elif kind == "one":
+            self.bios_pick(arg, st[arg["name"]])
+        elif kind == "alarm":
+            self.bios_alarm(mod, st)
+        elif kind == "setup":
+            if self.ask("Restart into BIOS setup now?", yes="Restart"):
+                run(["systemctl", "reboot", "--firmware-setup"])
+
+    def bios_pick(self, s, info):
+        values = info["possible"]
+        labels = []
+        for v in values:
+            tags = []
+            if v == info["current"]:
+                tags.append("✓ current")
+            if v == s["rec"]:
+                tags.append("recommended")
+            labels.append(v + (f"   ({', '.join(tags)})" if tags else ""))
+        c = self.pick(s["label"], labels, s["note"], width=760)
+        if c is None or values[c] == info["current"]:
+            return
+        self.bios_set([s["name"], values[c]])
+
+    def bios_alarm(self, mod, st):
+        hours = list(range(5, 24))
+        items = ["Off"] + [f"Every day at {h:02d}:00" for h in hours]
+        note = ("Switches the PC on by itself at that time, even when it's shut down. "
+                "Deep power saving will be turned off, which this needs.")
+        c = self.pick("Scheduled power-on", items, note, width=760)
+        if c is None:
+            return
+        if c == 0:
+            self.bios_set([mod.ALARM_MODE, "Disabled"])
+            return
+        pairs = [mod.ALARM_TIME, f"{hours[c - 1]:02d}:00:00", mod.ALARM_MODE, "Daily Event"]
+        eps = st.get("Enhanced Power Saving Mode")
+        if eps and eps["current"] != "Disabled":
+            pairs += ["Enhanced Power Saving Mode", "Disabled"]
+        self.bios_set(pairs)
+
+    def bios_set(self, args):
+        self.admin("bios-set", *args)
+
+    def on_bios_done(self, action, ok):
+        msg = getattr(self, "admin_output", "")
+        if action == "bios-dump":
+            if ok:
+                self.do_bios()
+            else:
+                self.tell("Couldn't read the BIOS settings (wrong password or cancelled).")
+            return
+        if not ok:
+            if getattr(self, "admin_returncode", 0) in (126, 127) or not msg:
+                self.tell("That didn't go through (wrong password or cancelled). Nothing was changed.")
+            else:
+                self.tell(f"The BIOS didn't accept that.\n\n{msg}")
+            return
+        if msg.startswith("Nothing"):
+            self.tell("That's already set. Nothing changed.")
+            return
+        if self.ask("Saved in the BIOS. It takes effect after a restart. Restart now?",
+                    yes="Restart", no="Later"):
+            run(["systemctl", "reboot"])
 
     def do_gpu(self):
         run(["konsole", "--separate", "--profile", "/usr/share/konsole/CouchOS.profile", "-e", "nvtop"])

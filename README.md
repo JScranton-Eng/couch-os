@@ -133,6 +133,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Family photo slideshow | Put photos in **Pictures → Family** (or send them from your phone with KDE Connect). Starts by itself after 5 idle minutes, never during videos or games. Any button closes it. `couch-os photoframe auto off` / `couch-os photoframe minutes 10` |
 | Smoother heavy games | Control Center → **Game Boost** → pick the game → a preset (sharper upscaling, 60 fps cap, overlay). Upscaling needs GE-Proton and the game set to full screen at e.g. 1280x720 |
 | Documents and printing | **LibreOffice** in the app menu; Control Center → **Printers** to add a printer |
+| BIOS settings | Control Center → **BIOS Settings**: see each setting next to the CouchOS recommendation, **Apply all recommended**, set a **Scheduled power-on** time, or restart into BIOS setup. Changes ask for your password and apply at the next restart. Only safe settings are offered; storage, boot mode, Secure Boot and memory stay in BIOS setup (F1). Terminal: `couch-os bios` |
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
 | Update, restart, shut down, Wi-Fi, Bluetooth, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Big Picture opens on Home instead of the Library | `couch-os console home` (back to Library: `couch-os console library`) |
@@ -215,6 +216,7 @@ system_files/                      Files copied into the OS
   usr/bin/couch-os-photoframe            Family photo slideshow (Pictures/Family)
   usr/libexec/couch-os-photoframe-idle   Starts it when the TV is idle
   usr/libexec/couch-os-gameboost         Game Boost presets (edits Steam launch options safely)
+  usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture
   usr/libexec/couch-os-theme             Applies the CouchOS desktop theme once per user
   usr/bin/couch-os-center                CouchOS Control Center (PyQt6, controller-friendly)

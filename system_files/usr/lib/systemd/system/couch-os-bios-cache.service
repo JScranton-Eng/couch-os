@@ -1,0 +1,11 @@
+[Unit]
+Description=CouchOS: read BIOS settings for the Control Center
+After=systemd-modules-load.service systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStartPre=-/usr/sbin/modprobe think-lmi
+ExecStart=/usr/libexec/couch-os-bios dump
+
+[Install]
+WantedBy=multi-user.target

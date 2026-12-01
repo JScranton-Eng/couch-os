@@ -163,6 +163,27 @@ case "$cmd" in
                 ;;
         esac
         ;;
+    bios)
+        case "${2:-list}" in
+            list)
+                /usr/libexec/couch-os-bios list
+                ;;
+            read)
+                pkexec /usr/libexec/couch-os-admin bios-dump && /usr/libexec/couch-os-bios list
+                ;;
+            set)
+                shift 2
+                pkexec /usr/libexec/couch-os-admin bios-set "$@"
+                ;;
+            setup)
+                echo "Restarting into BIOS setup..."
+                systemctl reboot --firmware-setup
+                ;;
+            *)
+                echo "Usage: couch-os bios [list|read|set NAME VALUE|setup]"
+                ;;
+        esac
+        ;;
     help|*)
         cat <<'EOF'
 CouchOS commands:
@@ -184,6 +205,10 @@ CouchOS commands:
   couch-os remote setup   Turn on remote access (Tailscale) and sign in with your phone
   couch-os remote status  Show the remote-access address
   couch-os remote off     Pause remote access
+  couch-os bios           Show the BIOS settings CouchOS can change, with recommendations
+  couch-os bios read      Re-read them from the BIOS (asks for your password)
+  couch-os bios set "Turbo Mode" Enabled   Change one (password; applies at next restart)
+  couch-os bios setup     Restart straight into BIOS setup
 EOF
         ;;
 esac

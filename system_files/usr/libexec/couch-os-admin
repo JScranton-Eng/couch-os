@@ -22,8 +22,16 @@ case "${1:-}" in
         rm -f /var/lib/couch-os/flatpaks.sha256
         systemctl restart --no-block couch-os-firstboot-apps.service
         ;;
+    bios-dump)
+        exec /usr/libexec/couch-os-bios dump
+        ;;
+    bios-set)
+        # couch-os-bios only accepts settings on its own safe list
+        shift
+        exec /usr/libexec/couch-os-bios set "$@"
+        ;;
     *)
-        echo "Usage: couch-os-admin rollback|console-off|console-on|apps" >&2
+        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|bios-dump|bios-set NAME VALUE..." >&2
         exit 2
         ;;
 esac

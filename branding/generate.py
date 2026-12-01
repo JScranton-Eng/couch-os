@@ -265,6 +265,11 @@ def icon_mask(kind, size):
         a = math.radians(-40)
         d.line([c, S * 0.58, c + S * 0.3 * math.cos(a), S * 0.58 + S * 0.3 * math.sin(a)], fill=255, width=lw)
         d.ellipse([c - lw, S * 0.58 - lw, c + lw, S * 0.58 + lw], fill=255)
+    elif kind == "sliders":
+        for x, knob in ((0.25, 0.62), (0.5, 0.34), (0.75, 0.55)):
+            d.line([S * x, S * 0.12, S * x, S * 0.88], fill=255, width=round(lw * 0.7))
+            d.rounded_rectangle([S * (x - 0.1), S * (knob - 0.07), S * (x + 0.1), S * (knob + 0.07)],
+                                radius=S * 0.04, fill=255)
     elif kind == "printer":
         d.rectangle([S * 0.28, S * 0.1, S * 0.72, S * 0.36], outline=255, width=lw)
         d.rounded_rectangle([S * 0.1, S * 0.36, S * 0.9, S * 0.7], radius=S * 0.06, outline=255, width=lw)
@@ -600,7 +605,7 @@ def main():
     center = os.path.join(ROOT, "system_files/usr/share/couch-os/center")
     os.makedirs(center, exist_ok=True)
     for kind in ("tv", "update", "restart", "shutdown", "wifi", "bluetooth", "phone", "remote",
-                 "gamepad", "grid", "atom", "package", "undo", "chip", "help", "photo", "gauge", "printer"):
+                 "gamepad", "grid", "atom", "package", "undo", "chip", "help", "photo", "gauge", "printer", "sliders"):
         gradient_icon(kind, 112).save(os.path.join(center, f"{kind}.png"), optimize=True)
     couch_icon(256).save(os.path.join(center, "couchos.png"), optimize=True)
     steam_tile(600, 900, "Control Center", "grid").save(os.path.join(ART, "center-portrait.png"), optimize=True)

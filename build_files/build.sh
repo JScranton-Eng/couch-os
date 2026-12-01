@@ -21,7 +21,8 @@ chmod 0755 \
     /usr/bin/couch-os-center \
     /usr/bin/couch-os-photoframe \
     /usr/libexec/couch-os-photoframe-idle \
-    /usr/libexec/couch-os-gameboost
+    /usr/libexec/couch-os-gameboost \
+    /usr/libexec/couch-os-bios
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -144,6 +145,8 @@ fi
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam
 systemctl enable couch-os-autologin.service
+# Reads the BIOS settings at boot so the Control Center can show them (Lenovo only)
+systemctl enable couch-os-bios-cache.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop

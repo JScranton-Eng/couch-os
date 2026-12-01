@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""
+CouchOS branding generator.
+
+Source artwork: branding/source/couchos-logo.png (JR's logo: glowing couch,
+"couch" in white, "os" in a cyan->purple->orange gradient, on black).
+
+Builds:
+  - Plymouth boot splash assets (logo + loading-bar frames)
+  - KDE loading-screen assets (same files)
+  - 4K desktop wallpaper
+  - Steam library artwork for the CouchOS apps
+  - previews in branding/preview/
+
+Run from the repo root:  python3 branding/generate.py
+"""
+import os
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "branding", "source", "couchos-logo.png")
+FONT = os.path.join(ROOT, "branding", "Fredoka.ttf")
+PLY = os.path.join(ROOT, "system_files/usr/share/plymouth/themes/couchos")
+KSPLASH = os.path.join(ROOT, "system_files/usr/share/plasma/look-and-feel/org.couchos.splash/contents/splash/images")
+WALL = os.path.join(ROOT, "system_files/usr/share/backgrounds/couchos")
+ART = os.path.join(ROOT, "system_files/usr/share/couch-os/steam-art")
+PREVIEW = os.path.join(ROOT, "branding", "preview")
+
+BG = (0, 0, 3)                       # the logo's background
+CYAN = (25, 210, 255)               # sampled from the logo
+PURPLE = (147, 78, 251)
+ORANGE = (255, 165, 65)
+FRAMES = 48
+
+# Layout, in source-image pixels (1672x941)
+SRC_W, SRC_H = 1672, 941
+CROP = (400, 190, 1272, 720)         # logo + glow, with margin
+TEXT_LEFT, TEXT_RIGHT, TEXT_BOTTOM = 500, 1171, 664
+BAR_GAP = 58                         # bottom of the words -> bar centre
+REF_SCALE = 1920 / SRC_W             # source -> 1080p reference
+
+# Loading bar at the 1080p reference
+BAR_W = round((TEXT_RIGHT - TEXT_LEFT) * REF_SCALE)   # spans the words
+BAR_H = 8
+PAD = 18                             # room for the glow around the bar
+
+
+def lerp(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def gradient_color(t):
+    """Same sweep as the logo: cyan -> purple -> orange."""
+    mid = 0.55
+    return lerp(CYAN, PURPLE, t / mid) if t < mid else lerp(PURPLE, ORANGE, (t - mid) / (1 - mid))
+
+
+def horizontal_gradient(w, h):
+    g = Image.new("RGB", (w, 1))
+    for x in range(w):
+        g.putpixel((x, 0), gradient_color(x / max(1, w - 1)))
+    return g.resize((w, h))
+
+
+def logo_cutout(scale):
+    """The logo region, scaled, with edges feathered into transparency."""
+    src = Image.open(SRC).convert("RGB")
+    crop = src.crop(CROP)
+    w, h = round(crop.width * scale), round(crop.height * scale)
+    crop = crop.resize((w, h), Image.LANCZOS)
+    if scale > 1.2:
+        crop = crop.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
+    feather = max(8, round(40 * scale))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rectangle([feather, feather, w - feather, h - feather], fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(feather / 2))
+    out = crop.convert("RGBA")
+    out.putalpha(mask)
+    return out
+
+
+def bar_frame(fill, w=BAR_W, h=BAR_H, pad=PAD):
+    """One loading-bar frame. fill is 0..1."""
+    W, H = w + 2 * pad, h + 2 * pad
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    r = h // 2
+
+    # Track: faint glassy groove
+    d = ImageDraw.Draw(out)
+    d.rounded_rectangle([pad, pad, pad + w - 1, pad + h - 1], radius=r,
+                        fill=(255, 255, 255, 22), outline=(255, 255, 255, 34), width=1)
+
+    fw = round(w * fill)
+    if fw <= 0:
+        return out
+    fw = max(fw, h)                     # never thinner than a dot
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([pad, pad, pad + fw - 1, pad + h - 1], radius=r, fill=255)
+    grad = Image.new("RGB", (W, H), BG)
+    grad.paste(horizontal_gradient(w, h), (pad, pad))   # colour fixed by position, like the logo
+
+    # Glow
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    glow.paste(grad, (0, 0), mask)
+    glow = glow.filter(ImageFilter.GaussianBlur(max(3, h * 0.9)))
+    glow.putalpha(glow.getchannel("A").point(lambda v: min(255, int(v * 1.6))))
+    out.alpha_composite(glow)
+
+    # Fill with a soft top highlight
+    body = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    body.paste(grad, (0, 0), mask)
+    hl = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(hl).rounded_rectangle([pad + 1, pad, pad + fw - 2, pad + h // 2 - 1], radius=r, fill=60)
+    hl = Image.composite(hl, Image.new("L", (W, H), 0), mask)
+    white = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    white.putalpha(hl)
+    body.alpha_composite(white)
+    out.alpha_composite(body)
+
+    # Leading-edge spark while loading
+    if fill < 1:
+        cx, cy = pad + fw - r, pad + h / 2
+        spark = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(spark).ellipse([cx - r - 3, cy - r - 3, cx + r + 3, cy + r + 3], fill=(255, 255, 255, 200))
+        out.alpha_composite(spark.filter(ImageFilter.GaussianBlur(3)))
+    return out
+
+
+def layout(screen_w, screen_h):
+    """Where the logo and bar go on a screen (same maths as the boot splash)."""
+    s = min(screen_w / 1920, screen_h / 1080) * REF_SCALE   # source px -> screen px
+    comp_x = (screen_w - SRC_W * s) / 2
+    comp_y = (screen_h - SRC_H * s) / 2
+    logo_xy = (round(comp_x + CROP[0] * s), round(comp_y + CROP[1] * s))
+    bar_xy = (round(comp_x + TEXT_LEFT * s), round(comp_y + (TEXT_BOTTOM + BAR_GAP) * s))  # left, centre-y
+    return s, logo_xy, bar_xy
+
+
+def scene(screen_w, screen_h, fill, logo=None, frame=None):
+    s, logo_xy, bar_xy = layout(screen_w, screen_h)
+    k = s / REF_SCALE
+    canvas = Image.new("RGBA", (screen_w, screen_h), BG + (255,))
+    canvas.alpha_composite(logo or logo_cutout(s), logo_xy)
+    if fill is not None:
+        f = frame or bar_frame(fill)
+        if k != 1:
+            f = f.resize((round(f.width * k), round(f.height * k)), Image.LANCZOS)
+        canvas.alpha_composite(f, (bar_xy[0] - round(PAD * k), bar_xy[1] - f.height // 2))
+    return canvas
+
+
+def font(size, weight=500):
+    f = ImageFont.truetype(FONT, size)
+    try:
+        f.set_variation_by_axes([weight, 100])
+    except Exception:
+        pass
+    return f
+
+
+def couch_icon(height):
+    """Just the couch from the logo, for small artwork."""
+    src = Image.open(SRC).convert("RGB")
+    c = src.crop((570, 240, 1100, 548))
+    c = c.resize((round(c.width * height / c.height), height), Image.LANCZOS)
+    out = c.convert("RGBA")
+    out.putalpha(c.convert("L").point(lambda v: min(255, v * 3)))
+    return out
+
+
+def steam_tile(w, h, name):
+    img = Image.new("RGBA", (w, h), BG + (255,))
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([-w * 0.2, h * 0.35, w * 0.6, h * 1.3], fill=CYAN + (70,))
+    gd.ellipse([w * 0.2, h * 0.5, w * 0.8, h * 1.3], fill=PURPLE + (60,))
+    gd.ellipse([w * 0.5, h * 0.35, w * 1.2, h * 1.3], fill=ORANGE + (55,))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(min(w, h) * 0.18)))
+
+    portrait = h > w
+    icon = couch_icon(round(h * (0.16 if portrait else 0.26)))
+    iy = round(h * (0.24 if portrait else 0.14))
+    img.alpha_composite(icon, ((w - icon.width) // 2, iy))
+
+    d = ImageDraw.Draw(img)
+    size = round(w * (0.15 if portrait else 0.095))
+    f = font(size, 600)
+    while d.textlength(name, font=f) > w * 0.86:
+        size -= 2
+        f = font(size, 600)
+    tw = d.textlength(name, font=f)
+    ty = iy + icon.height + round(h * (0.08 if portrait else 0.07))
+    d.text(((w - tw) / 2, ty), name, font=f, fill=(245, 247, 250))
+
+    bw = round(w * (0.5 if portrait else 0.36))
+    bar = bar_frame(1.0, w=bw, h=max(6, round(h * 0.012)), pad=14)
+    img.alpha_composite(bar, ((w - bar.width) // 2, ty + round(size * 1.35)))
+
+    small = font(round(size * 0.32), 500)
+    lw = d.textlength("couch os", font=small)
+    d.text(((w - lw) / 2, h - round(h * 0.09)), "couch os", font=small, fill=(150, 160, 185))
+    return img.convert("RGB")
+
+
+def main():
+    for d in (PLY, KSPLASH, WALL, ART, PREVIEW):
+        os.makedirs(d, exist_ok=True)
+    for d in (PLY, KSPLASH):          # clear old assets
+        for f in os.listdir(d):
+            if f.endswith(".png"):
+                os.remove(os.path.join(d, f))
+
+    logo = logo_cutout(REF_SCALE)
+    frames = [bar_frame(i / FRAMES) for i in range(FRAMES + 1)]
+    for d in (PLY, KSPLASH):
+        logo.save(os.path.join(d, "logo.png"), optimize=True)
+        for i, fr in enumerate(frames):
+            fr.save(os.path.join(d, f"bar-{i:02d}.png"), optimize=True)
+
+    # 4K wallpaper: logo only, no bar
+    s4k = layout(3840, 2160)[0]
+    scene(3840, 2160, None, logo=logo_cutout(s4k)).convert("RGB").save(os.path.join(WALL, "couchos.png"), optimize=True)
+
+    for key, name in (("chrome", "Google Chrome"), ("moonlight", "Moonlight"), ("retrodeck", "RetroDECK")):
+        steam_tile(600, 900, name).save(os.path.join(ART, f"{key}-portrait.png"), optimize=True)
+        steam_tile(920, 430, name).save(os.path.join(ART, f"{key}-landscape.png"), optimize=True)
+
+    # Previews
+    scene(1920, 1080, 0.62, logo=logo, frame=frames[round(0.62 * FRAMES)]).convert("RGB").save(
+        os.path.join(PREVIEW, "boot-still.png"))
+    gif = []
+    for i in list(range(0, FRAMES + 1)) + [FRAMES] * 10:
+        gif.append(scene(1920, 1080, i / FRAMES, logo=logo, frame=frames[i]).convert("RGB").resize((960, 540), Image.LANCZOS))
+    gif[0].save(os.path.join(PREVIEW, "boot-animation.gif"), save_all=True, append_images=gif[1:],
+                duration=[70] * (FRAMES + 1) + [120] * 10, loop=0, optimize=True)
+
+    _, lxy, bxy = layout(1920, 1080)
+    geo = (f"reference 1920x1080\nlogo {logo.width}x{logo.height} at {lxy}\n"
+           f"bar frame {frames[0].width}x{frames[0].height} (bar {BAR_W}x{BAR_H}, pad {PAD})\n"
+           f"bar left, centre-y {bxy}\nbackground {BG}\n")
+    with open(os.path.join(ROOT, "branding", "geometry.txt"), "w") as fh:
+        fh.write(geo)
+    print(geo)
+
+
+if __name__ == "__main__":
+    main()

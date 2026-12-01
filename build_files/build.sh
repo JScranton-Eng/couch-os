@@ -10,7 +10,8 @@ chmod 0755 \
     /usr/bin/couch-os \
     /usr/libexec/couch-os-firstboot-apps \
     /usr/libexec/couch-os-autologin \
-    /usr/libexec/couch-os-bigpicture
+    /usr/libexec/couch-os-bigpicture \
+    /usr/libexec/couch-os-steam-library
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -62,8 +63,48 @@ rm -rf "$GNUPGHOME"
 unset GNUPGHOME
 rpm -q claude-code
 
-### 6. Services
+### 6. Boot splash: CouchOS Plymouth theme
+# Script themes need Plymouth's script plugin, plus the label plugin for text
+# (status messages, password prompt). Both are separate packages on Fedora.
+dnf5 install -y plymouth-plugin-script plymouth-plugin-label
+# Bazzite keeps its theme choice in plymouthd.defaults; point it at ours and
+# drop any /etc override so ours wins.
+sed -i 's/^Theme=.*/Theme=couchos/' /usr/share/plymouth/plymouthd.defaults
+grep -q '^Theme=couchos$' /usr/share/plymouth/plymouthd.defaults
+if [[ -f /etc/plymouth/plymouthd.conf ]]; then
+    sed -i '/^Theme=/d' /etc/plymouth/plymouthd.conf
+fi
+
+# The splash lives inside the initramfs, so rebuild it.
+# Mirrors Bazzite's own build-initramfs.sh (same dracut options).
+QUALIFIED_KERNEL="$(dnf5 repoquery --installed --queryformat='%{evr}.%{arch}' kernel)"
+INITRAMFS="/usr/lib/modules/${QUALIFIED_KERNEL}/initramfs.img"
+[[ -d "/usr/lib/modules/${QUALIFIED_KERNEL}" ]]
+OS_RELEASE=/usr/lib/os-release
+TMP_OS_RELEASE="$(mktemp --tmpdir 'os-release-XXXXXXXXXX')"
+cp "$OS_RELEASE" "$TMP_OS_RELEASE"
+sed -Ei -e '/^((OSTREE_)?(IMAGE_)?VERSION|PRETTY_NAME|BUILD_ID|BOOTLOADER_NAME|IMAGE_ID)=/d' "$OS_RELEASE"
+DRACUT_NO_XATTR=1 /usr/bin/dracut \
+    --no-hostonly \
+    --kver "$QUALIFIED_KERNEL" \
+    --reproducible \
+    -v \
+    --add fido2 \
+    -f "$INITRAMFS"
+cp "$TMP_OS_RELEASE" "$OS_RELEASE"
+rm "$TMP_OS_RELEASE"
+chmod 0600 "$INITRAMFS"
+# Fail the build (rather than ship a blank boot screen) if the theme or the
+# script engine didn't make it into the initramfs.
+lsinitrd "$INITRAMFS" > /tmp/initramfs-files.txt
+grep -q 'plymouth/themes/couchos/couchos.script' /tmp/initramfs-files.txt
+grep -q 'plymouth/script.so' /tmp/initramfs-files.txt
+rm /tmp/initramfs-files.txt
+
+### 7. Services
 # Installs the apps listed in /usr/share/couch-os/flatpaks on first boot
 systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam
 systemctl enable couch-os-autologin.service
+# Adds Chrome, Moonlight and RetroDECK to the Steam library (per user, at login)
+systemctl --global enable couch-os-steam-library.service

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "CouchOS" }],
+        "Description": "CouchOS loading screen: logo with a filling loading bar",
+        "Id": "org.couchos.splash",
+        "License": "GPL-2.0-or-later",
+        "Name": "CouchOS",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "X-Plasma-APIVersion": "2"
+}

@@ -121,12 +121,15 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Updates stopped working | Your download key probably expired. Make a new one (Part 2, Step 5.1) and re-run the `podman login` command in Step 5.3 |
 | Undo a bad update | `couch-os rollback` then reboot, **or** pick the previous entry in the boot menu |
 | Get to the desktop | Exit Big Picture (Steam button → Power → Exit Big Picture) |
-| Back to Big Picture | Open Steam and click the Big Picture icon, or reboot |
+| Back to Big Picture | Click **Big Picture** on the taskbar, or reboot |
+| Open Chrome, Moonlight or RetroDECK with a controller | They're in your Steam library (look under Non-Steam or the **CouchOS** collection tag). On the desktop they're pinned to the taskbar |
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
 | See GPU load and temperature | `couch-os gpu` |
 | Check the NVIDIA driver | `couch-os driver` |
 | Use Claude Code (AI assistant in the terminal) | Open Konsole and run `claude` |
 | More Bazzite tools | `ujust` |
+
+**Controller-first:** Chrome, Moonlight and RetroDECK are added to each Steam account's library automatically at login, with CouchOS artwork, so you can launch them from Big Picture. Steam's desktop controller layout lets the controller drive the mouse inside them. If you remove one from Steam it stays removed.
 
 Auto-login means anyone who turns the box on is logged in. That's normal for a console, but turn it off with `couch-os console off` if that matters to you.
 
@@ -144,6 +147,9 @@ Edit files on GitHub. Every change triggers a rebuild, and the box picks it up o
 | System packages (Fedora RPMs) | `build_files/build.sh`: add to the `dnf5 install` line |
 | Any file you want baked into the OS | Put it under `system_files/` at the same path it should have on the system (e.g. `system_files/etc/...`) |
 | OS name | `OS_NAME=` in `build_files/build.sh` |
+| Logo, boot screen, wallpaper, Steam artwork | Replace `branding/source/couchos-logo.png`, then run `python3 branding/generate.py` and commit the results |
+| Taskbar pins and wallpaper | `system_files/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/couch-os-desktop-v1.js`. It runs once per user, so save changes under a new name (`-v2.js`) |
+| Apps added to the Steam library | `APPS` list in `system_files/usr/libexec/couch-os-steam-library` |
 | Base image (e.g. a future RTX card, for Steam Gaming Mode) | `FROM` line in `Containerfile` → `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
 
 Bazzite's own docs cover the base system in depth: https://docs.bazzite.gg
@@ -167,8 +173,17 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-firstboot-apps    First-boot app installer
   usr/libexec/couch-os-autologin         Console-mode auto-login
   usr/libexec/couch-os-bigpicture        Opens Big Picture at login
+  usr/libexec/couch-os-steam-library     Adds CouchOS apps to Steam (controller launch)
   etc/xdg/autostart/couch-os-bigpicture.desktop
+  usr/share/applications/couch-os-bigpicture.desktop   "Big Picture" taskbar launcher
+  usr/share/plymouth/themes/couchos/     Boot screen (logo + loading bar)
+  usr/share/plasma/look-and-feel/org.couchos.splash/   Desktop loading screen
+  usr/share/plasma/shells/.../updates/couch-os-desktop-v1.js   Taskbar pins + wallpaper
+  usr/share/backgrounds/couchos/         Wallpaper
+  usr/share/couch-os/steam-art/          Steam library artwork
   usr/lib/systemd/system/couch-os-*.service
+  usr/lib/systemd/user/couch-os-steam-library.service
+branding/                          Logo source + generator for all artwork
 disk_config/iso.toml               Installer ISO settings
 .github/workflows/build.yml        Daily image build → ghcr.io
 .github/workflows/build-disk.yml   Optional installer ISO build

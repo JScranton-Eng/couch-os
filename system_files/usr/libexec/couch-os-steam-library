@@ -1,0 +1,250 @@
+#!/usr/bin/python3
+"""
+CouchOS: add the CouchOS apps to every Steam account's library as non-Steam
+games, with CouchOS artwork, so they can be launched from Big Picture with a
+controller.
+
+- Runs at login, before Steam starts (Steam rewrites shortcuts.vdf on exit).
+- Adds each app once per Steam account. If you remove one in Steam, it stays
+  removed (tracked in ~/.config/couch-os/steam-library.json).
+- Only adds apps that are actually installed.
+- Never rewrites a shortcuts.vdf it can't fully parse; keeps a backup.
+"""
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import zlib
+
+HOME = os.path.expanduser("~")
+STATE_FILE = os.path.join(HOME, ".config", "couch-os", "steam-library.json")
+ART_DIR = "/usr/share/couch-os/steam-art"
+FLATPAK_DIRS = ["/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/app")]
+
+APPS = [
+    {"key": "chrome", "name": "Google Chrome", "flatpak": "com.google.Chrome",
+     "args": "--start-maximized"},
+    {"key": "moonlight", "name": "Moonlight", "flatpak": "com.moonlight_stream.Moonlight",
+     "args": ""},
+    {"key": "retrodeck", "name": "RetroDECK", "flatpak": "net.retrodeck.retrodeck",
+     "args": ""},
+]
+
+# Binary VDF type markers
+T_MAP, T_STR, T_INT, T_FLOAT, T_PTR, T_WSTR, T_COLOR, T_U64, T_END = 0, 1, 2, 3, 4, 5, 6, 7, 8
+
+
+class VdfError(Exception):
+    pass
+
+
+def _cstr(data, i):
+    end = data.index(b"\x00", i)
+    return data[i:end].decode("utf-8", "surrogateescape"), end + 1
+
+
+def parse_map(data, i):
+    """Parse entries until T_END. Returns ([(type, key, value)], next_index)."""
+    entries = []
+    while True:
+        if i >= len(data):
+            raise VdfError("unexpected end of file")
+        t = data[i]
+        i += 1
+        if t == T_END:
+            return entries, i
+        key, i = _cstr(data, i)
+        if t == T_MAP:
+            val, i = parse_map(data, i)
+        elif t == T_STR:
+            val, i = _cstr(data, i)
+        elif t in (T_INT, T_PTR, T_COLOR):
+            val = struct.unpack_from("<i", data, i)[0]
+            i += 4
+        elif t == T_FLOAT:
+            val = struct.unpack_from("<f", data, i)[0]
+            i += 4
+        elif t == T_U64:
+            val = struct.unpack_from("<Q", data, i)[0]
+            i += 8
+        else:
+            raise VdfError(f"unsupported type byte {t}")
+        entries.append((t, key, val))
+
+
+def dump_map(entries):
+    out = bytearray()
+    for t, key, val in entries:
+        out.append(t)
+        out += key.encode("utf-8", "surrogateescape") + b"\x00"
+        if t == T_MAP:
+            out += dump_map(val)
+        elif t == T_STR:
+            out += val.encode("utf-8", "surrogateescape") + b"\x00"
+        elif t in (T_INT, T_PTR, T_COLOR):
+            out += struct.pack("<i", val)
+        elif t == T_FLOAT:
+            out += struct.pack("<f", val)
+        elif t == T_U64:
+            out += struct.pack("<Q", val)
+    out.append(T_END)
+    return bytes(out)
+
+
+def load_shortcuts(path):
+    """Returns the list of shortcut entries [(T_MAP, index, fields)]."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return []
+    data = open(path, "rb").read()
+    if data[0] != T_MAP:
+        raise VdfError("not a shortcuts file")
+    key, i = _cstr(data, 1)
+    if key.lower() != "shortcuts":
+        raise VdfError("missing 'shortcuts' root")
+    entries, i = parse_map(data, i)
+    if i < len(data) and data[i] != T_END:
+        raise VdfError("trailing data")
+    return entries
+
+
+def save_shortcuts(path, entries):
+    blob = bytes([T_MAP]) + b"shortcuts\x00" + dump_map(entries) + bytes([T_END])
+    tmp = path + ".couchos-tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(blob)
+    os.replace(tmp, path)
+
+
+def field(fields, name, default=None):
+    for t, k, v in fields:
+        if k.lower() == name.lower():
+            return v
+    return default
+
+
+def shortcut_appid(exe, name):
+    """Steam's non-Steam shortcut id (also used to name grid artwork)."""
+    return (zlib.crc32((exe + name).encode("utf-8")) & 0xFFFFFFFF) | 0x80000000
+
+
+def signed32(u):
+    return u - (1 << 32) if u >= (1 << 31) else u
+
+
+def new_entry(app):
+    exe = '"/usr/bin/flatpak"'
+    appid = shortcut_appid(exe, app["name"])
+    opts = f"run {app['flatpak']} {app['args']}".strip()
+    fields = [
+        (T_INT, "appid", signed32(appid)),
+        (T_STR, "AppName", app["name"]),
+        (T_STR, "Exe", exe),
+        (T_STR, "StartDir", '"/usr/bin/"'),
+        (T_STR, "icon", ""),
+        (T_STR, "ShortcutPath", ""),
+        (T_STR, "LaunchOptions", opts),
+        (T_INT, "IsHidden", 0),
+        (T_INT, "AllowDesktopConfig", 1),   # controller works as a mouse in the app
+        (T_INT, "AllowOverlay", 1),
+        (T_INT, "OpenVR", 0),
+        (T_INT, "Devkit", 0),
+        (T_STR, "DevkitGameID", ""),
+        (T_INT, "DevkitOverrideAppID", 0),
+        (T_INT, "LastPlayTime", 0),
+        (T_STR, "FlatpakAppID", ""),
+        (T_MAP, "tags", [(T_STR, "0", "CouchOS")]),
+    ]
+    return appid, fields
+
+
+def installed(flatpak_id):
+    return any(os.path.isdir(os.path.join(d, flatpak_id)) for d in FLATPAK_DIRS)
+
+
+def steam_running():
+    return subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def steam_userdata_dirs():
+    roots = [os.path.join(HOME, ".local/share/Steam"), os.path.join(HOME, ".steam/steam")]
+    seen, found = set(), []
+    for r in roots:
+        ud = os.path.join(r, "userdata")
+        if not os.path.isdir(ud):
+            continue
+        real = os.path.realpath(ud)
+        if real in seen:
+            continue
+        seen.add(real)
+        for uid in os.listdir(ud):
+            if uid.isdigit() and uid != "0" and os.path.isdir(os.path.join(ud, uid)):
+                found.append((uid, os.path.join(ud, uid)))
+    return found
+
+
+def copy_art(user_dir, appid, key):
+    grid = os.path.join(user_dir, "config", "grid")
+    os.makedirs(grid, exist_ok=True)
+    for src, dst in ((f"{key}-portrait.png", f"{appid}p.png"),
+                     (f"{key}-landscape.png", f"{appid}.png")):
+        s = os.path.join(ART_DIR, src)
+        d = os.path.join(grid, dst)
+        if os.path.exists(s) and not os.path.exists(d):
+            shutil.copyfile(s, d)
+
+
+def main():
+    if steam_running():
+        print("Steam is running; skipping (it would overwrite the library file).")
+        return 0
+    try:
+        state = json.load(open(STATE_FILE))
+    except (OSError, ValueError):
+        state = {}
+
+    for uid, user_dir in steam_userdata_dirs():
+        done = set(state.get(uid, []))
+        todo = [a for a in APPS if a["key"] not in done and installed(a["flatpak"])]
+        if not todo:
+            continue
+        path = os.path.join(user_dir, "config", "shortcuts.vdf")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            entries = load_shortcuts(path)
+        except (VdfError, ValueError, struct.error) as exc:
+            print(f"Leaving {path} untouched: {exc}", file=sys.stderr)
+            continue
+
+        existing_names = {str(field(f, "AppName", "")).lower() for _, _, f in entries}
+        existing_opts = " ".join(str(field(f, "LaunchOptions", "")) for _, _, f in entries)
+        changed = False
+        for app in todo:
+            if app["name"].lower() in existing_names or app["flatpak"] in existing_opts:
+                done.add(app["key"])      # already there (added by hand or earlier)
+                continue
+            appid, fields = new_entry(app)
+            entries.append((T_MAP, str(len(entries)), fields))
+            copy_art(user_dir, appid, app["key"])
+            done.add(app["key"])
+            changed = True
+            print(f"Added {app['name']} to Steam library for account {uid}")
+
+        if changed:
+            backup = path + ".couchos-backup"
+            if os.path.exists(path) and not os.path.exists(backup):
+                shutil.copyfile(path, backup)
+            # keep indexes sequential: "0", "1", "2", ...
+            entries = [(T_MAP, str(n), f) for n, (_, _, f) in enumerate(entries)]
+            save_shortcuts(path, entries)
+        state[uid] = sorted(done)
+
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    with open(STATE_FILE, "w") as fh:
+        json.dump(state, fh, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

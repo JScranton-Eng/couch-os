@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Big Picture
+GenericName=Steam Big Picture
+Comment=Go back to the CouchOS controller interface on the TV
+Exec=/usr/bin/bazzite-steam steam://open/bigpicture
+Icon=steam
+Terminal=false
+Categories=Game;
+Keywords=steam;tv;controller;couch;

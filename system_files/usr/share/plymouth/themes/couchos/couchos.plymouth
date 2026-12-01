@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=CouchOS
+Description=CouchOS boot splash: CouchOS logo with a loading bar that fills as the system boots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/couchos
+ScriptFile=/usr/share/plymouth/themes/couchos/couchos.script

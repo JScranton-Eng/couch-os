@@ -1,0 +1,5 @@
+reference 1920x1080
+logo 1001x609 at (459, 218)
+bar frame 807x44 (bar 771x8, pad 18)
+bar left, centre-y (574, 829)
+background (0, 0, 3)

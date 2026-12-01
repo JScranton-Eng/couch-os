@@ -14,6 +14,7 @@ B / Esc goes back to Big Picture when it is open, otherwise closes.
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,36 +40,50 @@ BPM = "/usr/libexec/couch-os-bpm"
 COLUMNS = 5
 GAMEBOOST = "/usr/libexec/couch-os-gameboost"
 
+# Sizes below are for a 1280x720 screen as apps see it (1920x1080 at 150% scale).
+# scaled() multiplies every "px" value to fit the actual screen.
 STYLE = """
 QWidget#root { background: #000003; color: #e8eaf2; }
 QLabel { color: #e8eaf2; }
-QLabel#title { font-size: 38px; font-weight: 600; }
-QLabel#status { color: #9aa0b8; font-size: 19px; }
-QLabel#hint { color: #6e748a; font-size: 15px; }
+QLabel#title { font-size: 28px; font-weight: 600; }
+QLabel#status { color: #9aa0b8; font-size: 14px; }
+QLabel#hint { color: #6e748a; font-size: 12px; }
 QToolButton#tile {
-    background: #10101b; border: 2px solid #1c1c2e; border-radius: 22px;
-    color: #e8eaf2; font-size: 19px; padding: 12px;
+    background: #10101b; border: 2px solid #1c1c2e; border-radius: 16px;
+    color: #e8eaf2; font-size: 15px; padding: 8px;
 }
 QToolButton#tile:hover { border-color: #34345a; }
 QToolButton#tile:focus {
     border: 3px solid #934efb;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #13203a, stop:0.55 #1d1436, stop:1 #2a1a12);
 }
-QDialog { background: #0b0b14; border: 2px solid #934efb; border-radius: 18px; }
-QDialog QLabel { font-size: 22px; }
+QDialog { background: #0b0b14; border: 2px solid #934efb; border-radius: 14px; }
+QDialog QLabel { font-size: 18px; }
 QPushButton {
-    background: #1e1e30; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 14px;
-    font-size: 20px; padding: 14px 34px; min-width: 150px;
+    background: #1e1e30; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 10px;
+    font-size: 16px; padding: 10px 26px; min-width: 110px;
 }
 QPushButton:focus { border: 3px solid #19d2ff; background: #22223a; }
 QListWidget {
-    background: #10101b; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 14px;
-    font-size: 21px; padding: 8px; outline: none;
+    background: #10101b; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 10px;
+    font-size: 16px; padding: 6px; outline: none;
 }
-QListWidget::item { padding: 12px 16px; border-radius: 10px; }
+QListWidget::item { padding: 8px 12px; border-radius: 8px; }
 QListWidget::item:selected { background: #934efb; color: white; }
-QLabel#note { color: #9aa0b8; font-size: 17px; }
+QLabel#note { color: #9aa0b8; font-size: 13px; }
 """
+
+S = 1.0  # screen scale, set in main()
+
+
+def px(n):
+    """Scale a size from the 1280x720 layout to this screen."""
+    return max(1, round(n * S))
+
+
+def scaled(style):
+    return re.sub(r"(\d+)px", lambda m: f"{px(int(m.group(1)))}px", style)
+
 
 
 def run(cmd):
@@ -228,11 +243,11 @@ class Choice(QDialog):
         self.setModal(True)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(48, 40, 48, 36)
-        lay.setSpacing(30)
+        lay.setContentsMargins(px(36), px(28), px(36), px(24))
+        lay.setSpacing(px(20))
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setMinimumWidth(620)
+        label.setMinimumWidth(px(520))
         lay.addWidget(label)
         row = QHBoxLayout()
         row.addStretch()
@@ -275,12 +290,12 @@ class Picker(QDialog):
         self.setModal(True)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(40, 32, 40, 28)
-        lay.setSpacing(18)
+        lay.setContentsMargins(px(30), px(24), px(30), px(20))
+        lay.setSpacing(px(12))
         lay.addWidget(QLabel(title))
         self.list = QListWidget()
         self.list.addItems(items)
-        self.list.setMinimumSize(760, min(560, 70 + 58 * len(items)))
+        self.list.setMinimumSize(px(640), px(min(400, 50 + 44 * len(items))))
         self.list.setCurrentRow(0)
         self.list.itemActivated.connect(lambda _i: self.accept())
         lay.addWidget(self.list)
@@ -288,7 +303,7 @@ class Picker(QDialog):
             n = QLabel(note)
             n.setObjectName("note")
             n.setWordWrap(True)
-            n.setMaximumWidth(760)
+            n.setMaximumWidth(px(640))
             lay.addWidget(n)
         self.list.setFocus()
 
@@ -324,14 +339,14 @@ class Center(QWidget):
         self.boost_done.connect(self.tell)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(64, 40, 64, 30)
-        root.setSpacing(24)
+        root.setContentsMargins(px(40), px(22), px(40), px(16))
+        root.setSpacing(px(14))
 
         header = QHBoxLayout()
         logo = QLabel()
         pix = QPixmap(LOGO)
         if not pix.isNull():
-            logo.setPixmap(pix.scaledToHeight(130, Qt.TransformationMode.SmoothTransformation))
+            logo.setPixmap(pix.scaledToHeight(px(76), Qt.TransformationMode.SmoothTransformation))
         header.addWidget(logo)
         titles = QVBoxLayout()
         title = QLabel("Control Center")
@@ -371,16 +386,16 @@ class Center(QWidget):
             ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
         ]
         grid = QGridLayout()
-        grid.setSpacing(22)
+        grid.setSpacing(px(14))
         for i, (key, icon, label, slot) in enumerate(self.specs):
             t = QToolButton()
             t.setObjectName("tile")
             t.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             t.setIcon(QIcon(os.path.join(SHARE, f"{icon}.png")))
-            t.setIconSize(QSize(72, 72))
+            t.setIconSize(QSize(px(52), px(52)))
             t.setText(label)
-            t.setMinimumSize(230, 150)
-            t.setMaximumHeight(210)
+            t.setMinimumSize(px(140), px(90))
+            t.setMaximumHeight(px(170))
             t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             t.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             t.clicked.connect(slot)
@@ -665,7 +680,12 @@ def main():
         if fams:
             family = fams[0]
     app.setFont(QFont(family, 12))
-    app.setStyleSheet(STYLE)
+    global S
+    screen = app.primaryScreen()
+    area = screen.geometry() if "--fullscreen" in sys.argv else screen.availableGeometry()
+    # Fit the 1280x720 layout to the screen size apps see (after display scaling)
+    S = min(3.0, max(0.6, min(area.width() / 1280, area.height() / 720)))
+    app.setStyleSheet(scaled(STYLE))
     win = Center()
     app.focusChanged.connect(lambda old, new: win.sync_index())
     pad = Gamepad()

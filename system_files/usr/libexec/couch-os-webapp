@@ -30,5 +30,5 @@ exec /usr/bin/flatpak run com.google.Chrome \
     --user-data-dir="$PROFILE" \
     --kiosk --start-fullscreen \
     --no-first-run --no-default-browser-check \
-    --force-device-scale-factor=1.25 \
+    --force-device-scale-factor=1.5 \
     "$URL"

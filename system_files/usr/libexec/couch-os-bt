@@ -1,0 +1,109 @@
+#!/usr/bin/python3
+"""CouchOS Bluetooth controller pairing (bluetoothctl).
+
+  couch-os-bt scan [SECONDS]   JSON list of nearby unpaired devices, controllers first
+  couch-os-bt paired           JSON list of paired devices
+  couch-os-bt pair MAC         pair, trust and connect (controllers need no PIN)
+  couch-os-bt connect MAC
+  couch-os-bt remove MAC
+"""
+import json
+import re
+import subprocess
+import sys
+import time
+
+MAC = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+PAD_WORDS = ("controller", "gamepad", "xbox", "dualsense", "dualshock", "wireless controller",
+             "pro controller", "joy-con", "8bitdo", "stadia", "gamesir", "joystick")
+
+
+def btctl(*args, timeout=30):
+    try:
+        r = subprocess.run(["bluetoothctl", *args], capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout
+    except subprocess.TimeoutExpired:
+        return 124, ""
+
+
+def power_on():
+    btctl("power", "on", timeout=10)
+
+
+def devices(which=None):
+    args = ["devices"] + ([which] if which else [])
+    _, out = btctl(*args, timeout=10)
+    found = []
+    for line in out.splitlines():
+        m = re.match(r"Device ([0-9A-F:]{17}) (.*)", line.strip())
+        if m:
+            found.append((m.group(1), m.group(2)))
+    return found
+
+
+def info(mac):
+    _, out = btctl("info", mac, timeout=10)
+    data = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.strip().split(":", 1)
+            data[k.strip()] = v.strip()
+    return data
+
+
+def describe(mac, name):
+    i = info(mac)
+    pad = i.get("Icon") == "input-gaming" or any(w in name.lower() for w in PAD_WORDS)
+    return {"mac": mac, "name": i.get("Alias") or name, "controller": pad,
+            "connected": i.get("Connected") == "yes", "paired": i.get("Paired") == "yes"}
+
+
+def scan(seconds):
+    power_on()
+    btctl("--timeout", str(seconds), "scan", "on", timeout=seconds + 10)
+    paired = {m for m, _ in devices("Paired")}
+    result = [describe(m, n) for m, n in devices() if m not in paired]
+    # unnamed devices show their address as the name; they are rarely what you want
+    result = [d for d in result if not re.match(r"^[0-9A-F]{2}[-:]", d["name"])]
+    return sorted(result, key=lambda d: (not d["controller"], d["name"].lower()))
+
+
+def pair(mac):
+    power_on()
+    for step in (("pair", mac), ("trust", mac), ("connect", mac)):
+        code, out = btctl(*step, timeout=40)
+        ok = code == 0 and not re.search(r"Failed|not available|Error", out)
+        if step[0] == "connect" and not ok:
+            time.sleep(2)   # some pads connect themselves after pairing
+            ok = info(mac).get("Connected") == "yes"
+        if not ok:
+            return f"Couldn't {step[0]} it. Put the controller back in pairing mode and try again."
+    return None
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "scan":
+        secs = int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 15
+        print(json.dumps(scan(min(max(secs, 5), 60))))
+        return 0
+    if cmd == "paired":
+        print(json.dumps(sorted((describe(m, n) for m, n in devices("Paired")),
+                                key=lambda d: (not d["controller"], d["name"].lower()))))
+        return 0
+    if cmd in ("pair", "connect", "remove") and len(argv) > 2 and MAC.match(argv[2]):
+        if cmd == "pair":
+            err = pair(argv[2])
+        else:
+            code, out = btctl(cmd, argv[2], timeout=30)
+            err = None if code == 0 and "Failed" not in out else f"Couldn't {cmd} it."
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

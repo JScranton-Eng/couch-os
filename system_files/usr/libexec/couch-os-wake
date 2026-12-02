@@ -1,0 +1,57 @@
+#!/bin/bash
+# CouchOS: let controllers wake the PC from sleep.
+#   couch-os-wake apply    (root) allow wake from Bluetooth adapters, controller
+#                          receivers and wired/wireless pads, unless turned off
+#   couch-os-wake status   show what can wake the PC
+# Turned off by /etc/couch-os/wake-off (Control Center -> Power).
+FLAG=/etc/couch-os/wake-off
+SYS=${COUCHOS_SYS:-/sys}
+ACPI=${COUCHOS_ACPI_WAKEUP:-/proc/acpi/wakeup}
+mode=enabled
+[[ -e $FLAG ]] && mode=disabled
+
+usb_parent() {   # nearest USB device above a sysfs path
+    local p
+    p=$(readlink -f "$1") || return
+    while [[ $p != / && $p != "$SYS" ]]; do
+        [[ -f $p/idVendor ]] && { echo "$p"; return; }
+        p=$(dirname "$p")
+    done
+}
+
+set_wake() { [[ -n $1 && -w $1/power/wakeup ]] && echo "$2" > "$1/power/wakeup"; }
+
+targets() {
+    local h j d
+    for h in "$SYS"/class/bluetooth/hci*; do [[ -e $h ]] && usb_parent "$h/device"; done
+    for j in "$SYS"/class/input/js*; do [[ -e $j ]] && usb_parent "$j/device"; done
+    for d in "$SYS"/bus/usb/devices/*; do
+        [[ -f $d/idVendor ]] || continue
+        case "$(cat "$d/idVendor"):$(cat "$d/idProduct")" in
+            2dc8:*|045e:02e6|045e:02fe|045e:02f9|045e:091e|054c:0ba0) echo "$d" ;;  # 8BitDo, Xbox, PS receivers
+        esac
+    done
+}
+
+case "${1:-status}" in
+    apply)
+        targets | sort -u | while read -r d; do set_wake "$d" "$mode"; done
+        if [[ $mode == enabled ]]; then
+            for c in "$SYS"/bus/pci/drivers/xhci_hcd/0000:*; do set_wake "$c" enabled; done
+            # USB controllers in the firmware's wake list (toggled by writing the name)
+            if [[ -w $ACPI ]]; then
+                for dev in XHC XHC1 EHC1 EHC2; do
+                    grep -qE "^$dev[[:space:]].*\*disabled" "$ACPI" && echo "$dev" > "$ACPI"
+                done
+            fi
+        fi
+        ;;
+    status)
+        echo "Wake with controller: $([[ $mode == enabled ]] && echo on || echo off)"
+        targets | sort -u | while read -r d; do
+            printf '  %-40s %s\n' "$(cat "$d/product" 2>/dev/null || basename "$d")" "$(cat "$d/power/wakeup" 2>/dev/null)"
+        done
+        ;;
+    *)
+        echo "Usage: couch-os-wake apply|status" >&2; exit 2 ;;
+esac

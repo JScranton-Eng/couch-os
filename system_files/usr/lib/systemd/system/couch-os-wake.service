@@ -1,0 +1,10 @@
+[Unit]
+Description=CouchOS: let controllers wake the PC from sleep
+After=bluetooth.service systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-wake apply
+
+[Install]
+WantedBy=multi-user.target

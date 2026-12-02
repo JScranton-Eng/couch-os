@@ -1,0 +1,5 @@
+# CouchOS: let controllers and their receivers wake the PC from sleep
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="js*", RUN+="/usr/libexec/couch-os-wake apply"
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci*", RUN+="/usr/libexec/couch-os-wake apply"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2dc8", RUN+="/usr/libexec/couch-os-wake apply"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02fe|02f9|091e", RUN+="/usr/libexec/couch-os-wake apply"

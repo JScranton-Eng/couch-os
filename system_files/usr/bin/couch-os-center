@@ -38,6 +38,11 @@ CFG = os.path.join(HOME, ".config", "couch-os")
 PROTONUP = "net.davidotek.pupgui2"
 BIOS = "/usr/libexec/couch-os-bios"
 DRIVERS = "/usr/libexec/couch-os-drivers"
+HEALTH = "/usr/libexec/couch-os-health"
+SOUND = "/usr/libexec/couch-os-sound"
+BT = "/usr/libexec/couch-os-bt"
+WAKE_OFF = "/etc/couch-os/wake-off"
+SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
 BPM = "/usr/libexec/couch-os-bpm"
@@ -152,6 +157,35 @@ def remote_status():
     return f"Remote {ip.splitlines()[0]}" if ip else "Remote access off"
 
 
+def read_text(path):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def set_flag(name, on):
+    path = os.path.join(CFG, name)
+    os.makedirs(CFG, exist_ok=True)
+    if on:
+        open(path, "w").close()
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def toggle_flag(name):
+    set_flag(name, not os.path.exists(os.path.join(CFG, name)))
+
+
+def human_bytes(n):
+    n = n or 0
+    for unit, size in (("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
+        if n >= size:
+            return f"{n / size:.1f} {unit}"
+    return f"{n} B"
+
+
 def console_on():
     return not os.path.exists(os.path.join(CFG, "console-off"))
 
@@ -238,6 +272,27 @@ class Gamepad(QObject):
 
 
 # ---------------------------------------------------------------- dialogs
+
+class Busy(QDialog):
+    """Message shown while something runs in the background."""
+
+    def __init__(self, parent, text):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(36), px(28), px(36), px(28))
+        label = QLabel(text)
+        label.setWordWrap(True)
+        label.setMinimumWidth(px(520))
+        lay.addWidget(label)
+
+    def handle(self, action):
+        pass   # nothing to press while it works
+
+    def keyPressEvent(self, event):
+        pass   # Esc must not close it early
+
 
 class Choice(QDialog):
     """Big, controller-friendly message / yes-no dialog."""
@@ -371,15 +426,14 @@ class Center(QWidget):
         self.specs = [
             ("bigpicture", "tv", "Big Picture", self.do_bigpicture),
             ("update", "update", "Update CouchOS", lambda: run([ACTION, "update"])),
-            ("restart", "restart", "Restart", self.do_restart),
-            ("shutdown", "shutdown", "Shut Down", self.do_shutdown),
+            ("power", "shutdown", "Power", self.do_power),
             ("wifi", "wifi", "Wi-Fi", lambda: run([ACTION, "wifi"])),
-            ("bluetooth", "bluetooth", "Bluetooth", lambda: run([ACTION, "bluetooth"])),
+            ("controllers", "gamepad", "Controllers", self.do_controllers),
+            ("sound", "speaker", "Sound Output", self.do_sound),
             ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
             ("remote", "remote", "Remote Access", lambda: run([ACTION, "remote"])),
-            ("console", "gamepad", "Console Mode", self.do_console),
-            ("start", "grid", "Start Screen", self.do_start_screen),
-            ("shortcut", "gamepad", "Select+Start Shortcut", self.do_shortcut),
+            ("streaming", "cast", "Game Streaming", self.do_streaming),
+            ("settings", "cog", "Console Settings", self.do_settings),
             ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
             ("apps", "package", "Reinstall Apps", self.do_apps),
             ("rollback", "undo", "Roll Back", self.do_rollback),
@@ -388,6 +442,7 @@ class Center(QWidget):
             ("photoframe", "photo", "Photo Frame", lambda: run(["/usr/bin/couch-os-photoframe"])),
             ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
             ("bios", "sliders", "BIOS Settings", self.do_bios),
+            ("health", "heart", "Health & Storage", self.do_health),
             ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
         ]
         grid = QGridLayout()
@@ -440,14 +495,6 @@ class Center(QWidget):
             line1 += " · update ready, restart to apply"
         self.status1.setText(line1)
         self.status2.setText("   ·   ".join(x for x in (gpu_status(), storage_status(), remote_status()) if x))
-        labels = {
-            "console": f"Console Mode\n{'On' if console_on() else 'Off'}",
-            "start": f"Start Screen\n{'Home' if start_home() else 'Library'}",
-            "shortcut": f"Select+Start Shortcut\n{'On' if shortcut_on() else 'Off'}",
-        }
-        for t in self.tiles:
-            if t.property("key") in labels:
-                t.setText(labels[t.property("key")])
 
     # ---- navigation
     def move(self, action):
@@ -526,6 +573,40 @@ class Center(QWidget):
         finally:
             self.dialog = None
             self.tiles[self.index].setFocus()
+
+    def busy(self, text, func):
+        """Run func() in the background behind a message; returns its result."""
+        result = {}
+
+        def work():
+            try:
+                result["v"] = func()
+            except Exception as e:   # shown to the user, never crash the Control Center
+                result["v"] = None
+                result["e"] = e
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        self.dialog = Busy(self, text)
+        timer = QTimer(self.dialog)
+        timer.timeout.connect(lambda: None if t.is_alive() else self.dialog.accept())
+        timer.start(150)
+        try:
+            self.dialog.exec()
+        finally:
+            self.dialog = None
+            self.tiles[self.index].setFocus()
+        return result.get("v")
+
+    def admin_sync(self, text, action, *args):
+        """pkexec an admin action behind a message. Returns (ok, stdout, stderr)."""
+        def go():
+            r = subprocess.run(["pkexec", ADMIN, action, *args], capture_output=True, text=True, timeout=900)
+            return r.returncode, r.stdout.strip(), r.stderr.strip()
+        r = self.busy(text, go) or (-1, "", "")
+        if r[0] in (126, 127):
+            self.tell("That didn't go through (wrong password or cancelled). Nothing was changed.")
+        return r[0] == 0, r[1], r[2]
 
     def admin(self, action, *args):
         """Run a privileged action via pkexec without freezing the window."""
@@ -794,6 +875,237 @@ class Center(QWidget):
         if self.ask("Saved in the BIOS. It takes effect after a restart. Restart now?",
                     yes="Restart", no="Later"):
             run(["systemctl", "reboot"])
+
+    # ---- power
+    def do_power(self):
+        wake = not os.path.exists(WAKE_OFF)
+        items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}"]
+        note = ("Sleep keeps everything where it is and uses very little power. Wake it with the "
+                "power button, from your phone, or with a controller button when Wake with "
+                "controller is on (works with USB receivers and Bluetooth; some pads can't).")
+        c = self.pick("Power", items, note, width=760)
+        if c == 0:
+            run(["systemctl", "suspend"])
+        elif c == 1:
+            self.do_restart()
+        elif c == 2:
+            self.do_shutdown()
+        elif c == 3:
+            ok, _, err = self.admin_sync("Waiting for your password...", "wake-off" if wake else "wake-on")
+            if ok:
+                self.tell("Controllers can now wake CouchOS from sleep." if not wake else
+                          "Controllers won't wake CouchOS from sleep any more.")
+            elif err:
+                self.tell(f"That didn't work: {err}")
+
+    # ---- console settings
+    def do_settings(self):
+        while True:
+            frame_off = os.path.exists(os.path.join(CFG, "photoframe-off"))
+            mins = (read_text(os.path.join(CFG, "photoframe-minutes")) or "5").strip()
+            center_off = os.path.exists(os.path.join(CFG, "center-autostart-off"))
+            items = [f"Console mode:  {'On' if console_on() else 'Off'}",
+                     f"Start screen:  {'Home' if start_home() else 'Library'}",
+                     f"Controller shortcuts (Select+Start, Select+B):  {'On' if shortcut_on() else 'Off'}",
+                     f"Control Center at startup:  {'Off' if center_off else 'On'}",
+                     f"Photo frame when idle:  {'Off' if frame_off else f'On, after {mins} min'}"]
+            c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
+            if c is None:
+                return
+            if c == 0:
+                self.do_console()
+                return
+            if c == 1:
+                self.do_start_screen()
+            elif c == 2:
+                self.do_shortcut()
+            elif c == 3:
+                toggle_flag("center-autostart-off")
+            elif c == 4:
+                opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
+                k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow "
+                              "when nobody has touched anything for a while.", width=640)
+                if k == 0:
+                    set_flag("photoframe-off", True)
+                elif k:
+                    set_flag("photoframe-off", False)
+                    os.makedirs(CFG, exist_ok=True)
+                    with open(os.path.join(CFG, "photoframe-minutes"), "w") as fh:
+                        fh.write(opts[k].split()[1] + "\n")
+
+    # ---- controllers
+    def do_controllers(self):
+        paired = self.json_out([BT, "paired"]) or []
+        items = ["Pair a new controller"]
+        for d in paired:
+            items.append(f"{d['name']}" + ("  (connected)" if d["connected"] else ""))
+        items.append("Bluetooth settings (headphones and other devices)")
+        c = self.pick("Controllers", items, "Wired and USB-receiver controllers work as soon as "
+                      "they're plugged in. Bluetooth ones need pairing once.", width=760)
+        if c is None:
+            return
+        if c == 0:
+            self.pair_controller()
+        elif c == len(items) - 1:
+            run([ACTION, "bluetooth"])
+        else:
+            d = paired[c - 1]
+            k = self.pick(d["name"], ["Connect", "Forget this device"], width=560)
+            if k == 0:
+                ok = self.busy(f"Connecting {d['name']}... Turn it on now.",
+                               lambda: subprocess.run([BT, "connect", d["mac"]]).returncode == 0)
+                self.tell("Connected." if ok else "Couldn't connect. Turn the controller on and try again.")
+            elif k == 1 and self.ask(f"Forget {d['name']}? You'd need to pair it again to use it.",
+                                     yes="Forget"):
+                subprocess.run([BT, "remove", d["mac"]], capture_output=True)
+
+    def pair_controller(self):
+        if not output(["bluetoothctl", "list"], timeout=5):
+            self.tell("No Bluetooth adapter found. Plug in a USB Bluetooth adapter, or if you fitted "
+                      "a Wi-Fi card with Bluetooth, connect its cable to the motherboard's USB header.")
+            return
+        how = ("Put the controller in pairing mode, then choose Search:\n\n"
+               "•  Xbox: hold the small pair button on top until the logo flashes fast\n"
+               "•  PlayStation: hold Create (Share) + PS until the light flashes\n"
+               "•  Switch Pro: hold the sync button on top\n"
+               "•  8BitDo: hold the pair button for 3 seconds")
+        if not self.ask(how, yes="Search"):
+            return
+        found = self.busy("Searching for controllers (15 seconds)...",
+                          lambda: self.json_out([BT, "scan", "15"], timeout=40)) or []
+        if not found:
+            self.tell("Nothing found. Make sure the controller's light is flashing fast, then try again.")
+            return
+        c = self.pick("Choose your controller", [d["name"] + ("   (controller)" if d["controller"] else "")
+                                                 for d in found], width=760)
+        if c is None:
+            return
+        d = found[c]
+        r = self.busy(f"Pairing {d['name']}...",
+                      lambda: subprocess.run([BT, "pair", d["mac"]], capture_output=True, text=True, timeout=120))
+        if r is not None and r.returncode == 0:
+            self.tell(f"{d['name']} is paired. Next time, just press its home button to connect.")
+        else:
+            self.tell((r.stderr.strip() if r is not None and r.stderr else "") or "Pairing didn't finish. Try again.")
+
+    # ---- sound
+    def do_sound(self):
+        outs = self.json_out([SOUND, "list"]) or []
+        if not outs:
+            self.tell("No sound outputs found. Check the TV or speakers are on and connected.")
+            return
+        c = self.pick("Sound Output", [o["name"] + ("   ✓ in use" if o["default"] else "") for o in outs],
+                      "Pick where sound should play. Anything playing now moves with it.", width=820)
+        if c is None or outs[c]["default"]:
+            return
+        r = subprocess.run([SOUND, "set", outs[c]["id"]], capture_output=True, text=True)
+        if r.returncode != 0:
+            self.tell(f"Couldn't switch: {r.stderr.strip() or 'unknown error'}")
+
+    # ---- game streaming (Sunshine)
+    def sunshine_unit(self):
+        for unit in SUNSHINE_UNITS:
+            if output(["systemctl", "--user", "is-enabled", unit]) in ("enabled", "static"):
+                return unit
+        return None
+
+    def do_streaming(self):
+        unit = self.sunshine_unit()
+        on = bool(unit) and output(["systemctl", "--user", "is-active", unit]) == "active"
+        items = (["Pair a phone, tablet or PC", "Turn streaming off"] if on else ["Turn streaming on"])
+        note = ("Lets other devices play CouchOS games with the free Moonlight app (phones, tablets, "
+                "laptops, other TVs). Works best with this PC on a network cable." +
+                ("\n\nStreaming is on." if on else "\n\nStreaming is off."))
+        c = self.pick("Game Streaming", items, note, width=760)
+        if c is None:
+            return
+        if not on and c == 0:
+            self.tell("A window will set up streaming (it may ask for your password). When it's "
+                      "done, come back here and choose Pair.")
+            run([ACTION, "streaming", "on"])
+        elif on and c == 1:
+            run([ACTION, "streaming", "off"])
+        elif on and c == 0:
+            self.tell("1. On the other device, open Moonlight. This PC usually appears by itself; "
+                      "select it and Moonlight shows a 4-digit PIN.\n\n2. The streaming settings page "
+                      "opens next. The first time, it asks you to make a username and password. "
+                      "Then open the PIN tab and type the PIN.")
+            run(["flatpak", "run", "com.google.Chrome", "--new-window", "--app=https://localhost:47990/pin"])
+
+    # ---- health & storage
+    def do_health(self):
+        items = ["System health", "Drive health", "Free up space", "Create a support report"]
+        c = self.pick("Health & Storage", items, "Temperatures, drive condition, clean-up, and a "
+                      "report you can send when something isn't working.", width=760)
+        if c == 0:
+            h = self.busy("Checking...", lambda: self.json_out([HEALTH, "system"], timeout=30)) or {}
+            text = "\n".join(h.get("lines") or ["Couldn't read the sensors."])
+            if h.get("warnings"):
+                text += "\n\n" + "\n".join("⚠ " + w for w in h["warnings"])
+            self.tell(text)
+        elif c == 1:
+            self.drive_health()
+        elif c == 2:
+            self.free_space()
+        elif c == 3:
+            path = self.busy("Collecting system information (about 20 seconds)...",
+                             lambda: output([HEALTH, "report"], timeout=180))
+            if not path:
+                self.tell("Couldn't create the report.")
+                return
+            self.tell(f"Saved as {os.path.basename(path)} in your Documents folder. To send it, open "
+                      "claude.ai in Chrome on this PC and attach the file. Serial numbers, passwords "
+                      "and tokens are left out.")
+            run(["dolphin", "--select", path])
+
+    def drive_health(self):
+        ok, out_, err = self.admin_sync("Reading drive health (asks for your password)...", "drive-health")
+        if not ok:
+            if err:
+                self.tell(f"Couldn't read the drives: {err}")
+            return
+        try:
+            drives = json.loads(out_)
+        except ValueError:
+            self.tell("Couldn't read the drives.")
+            return
+        c = self.pick("Drive health", [f"{d['name']}, {d['size']}:  {d['verdict']}"
+                                       + ("  (CouchOS drive)" if d["system"] else "") for d in drives],
+                      "Pick a drive for details.", width=900)
+        if c is None:
+            return
+        d = drives[c]
+        text = f"{d['name']}, {d['size']}\n{d['verdict']}\n\n" + "\n".join(d["lines"])
+        if d.get("fix_size"):
+            if self.ask(text + "\n\nRestore its full size now? Do this only on a drive you're about "
+                        "to erase.", yes="Restore size"):
+                ok, msg, err = self.admin_sync("Restoring full size...", "fix-size", d["fix_size"])
+                self.tell(msg if ok else f"The drive refused: {err}")
+        else:
+            self.tell(text)
+
+    def free_space(self):
+        items = self.busy("Measuring...", lambda: self.json_out([HEALTH, "space"], timeout=300)) or []
+        user = [i for i in items if i["key"] != "system"]
+        total = sum(i["bytes"] or 0 for i in user)
+        lines = "\n".join(f"•  {i['name']}: {human_bytes(i['bytes'])}" for i in user)
+        if user and total > 0 and self.ask(f"These can be cleared safely:\n\n{lines}\n\nGames, saves "
+                                           f"and your files are not touched.", yes="Clear"):
+            msg = self.busy("Clearing...", lambda: output([HEALTH, "clean"], timeout=600))
+            self.tell(msg or "Done.")
+        elif user and total == 0:
+            self.tell("Nothing to clear in your account.")
+        if self.ask("Also remove unused app parts, old system logs and update caches? It asks for "
+                    "your password. Your previous CouchOS version is kept for Roll Back.", yes="Clean up"):
+            ok, msg, _ = self.admin_sync("Cleaning up the system (can take a few minutes)...", "clean-system")
+            if ok:
+                self.tell(msg)
+
+    def json_out(self, cmd, timeout=20):
+        try:
+            return json.loads(output(cmd, timeout=timeout) or "null")
+        except ValueError:
+            return None
 
     # ---- drivers and firmware
     def do_drivers(self):

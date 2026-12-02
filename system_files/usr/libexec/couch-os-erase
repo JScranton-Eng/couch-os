@@ -93,7 +93,7 @@ def kind(d):
 
 
 def describe(d):
-    name = " ".join(x for x in ((d.get("vendor") or "").strip(), (d.get("model") or "").strip()) if x) or "Drive"
+    name = " ".join(x for x in ((d.get("vendor") or "").strip().replace("ATA", ""), (d.get("model") or "").strip()) if x) or "Drive"
     parts = [c for c in d.get("children") or [] if c.get("type") == "part"]
     labels = ", ".join(f"{c.get('label') or 'no name'} ({c.get('fstype') or 'empty'})" for c in parts)
     return f"{name}, {human(d['size'])} {kind(d)} ({os.path.basename(d['path'])})", labels

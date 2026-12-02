@@ -22,6 +22,24 @@ case "${1:-}" in
         rm -f /var/lib/couch-os/flatpaks.sha256
         systemctl restart --no-block couch-os-firstboot-apps.service
         ;;
+    drive-health)
+        exec /usr/libexec/couch-os-health drives
+        ;;
+    fix-size)
+        # couch-os-health refuses the system drive and anything that isn't a whole drive
+        exec /usr/libexec/couch-os-health fix-size "${2:-}"
+        ;;
+    clean-system)
+        exec /usr/libexec/couch-os-health clean-system
+        ;;
+    wake-on)
+        rm -f /etc/couch-os/wake-off
+        exec /usr/libexec/couch-os-wake apply
+        ;;
+    wake-off)
+        mkdir -p /etc/couch-os && touch /etc/couch-os/wake-off
+        exec /usr/libexec/couch-os-wake apply
+        ;;
     erase)
         # Interactive; never offers the drive CouchOS runs from
         exec /usr/libexec/couch-os-erase
@@ -35,7 +53,7 @@ case "${1:-}" in
         exec /usr/libexec/couch-os-bios set "$@"
         ;;
     *)
-        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|erase|bios-dump|bios-set NAME VALUE..." >&2
+        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|erase|drive-health|fix-size DEV|clean-system|wake-on|wake-off|bios-dump|bios-set NAME VALUE..." >&2
         exit 2
         ;;
 esac

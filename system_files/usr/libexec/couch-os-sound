@@ -1,0 +1,95 @@
+#!/usr/bin/python3
+"""CouchOS sound output switcher (PipeWire via pactl).
+
+  couch-os-sound list       JSON list of outputs; "default": true marks the one in use
+  couch-os-sound set ID     switch to an output and move playing sound to it
+
+Outputs are the active sinks plus any other plugged-in HDMI/DisplayPort audio
+connection on a card (the NVIDIA card has one per video output, but only one
+is active at a time).
+"""
+import json
+import re
+import subprocess
+import sys
+
+
+def pactl(*args):
+    r = subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=10)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "pactl failed")
+    return r.stdout
+
+
+def pjson(*args):
+    return json.loads(pactl("-f", "json", *args) or "[]")
+
+
+def friendly(text):
+    """'GM204 High Definition Audio Controller Digital Stereo (HDMI 2)' -> 'Graphics card: TV (port 2)'"""
+    t = text or "Output"
+    t = re.sub(r"^\S+ High Definition Audio Controller", "Graphics card", t)
+    t = re.sub(r" Digital Stereo \(HDMI (\d+)\)", r": TV (port \1)", t)
+    t = t.replace(" Digital Stereo (HDMI)", ": TV").replace(" Analog Stereo", ": speakers / headphones")
+    return re.sub(r" Output$", "", t)
+
+
+def outputs():
+    default = pactl("get-default-sink").strip()
+    sinks = pjson("list", "sinks")
+    items, active_profiles = [], set()
+    for s in sinks:
+        card = (s.get("properties") or {}).get("device.name") or ""
+        prof = (s.get("properties") or {}).get("device.profile.name") or ""
+        active_profiles.add((card, prof))
+        items.append({"id": "sink:" + s["name"], "name": friendly(s.get("description")),
+                      "default": s["name"] == default})
+    for c in pjson("list", "cards"):
+        active = c.get("active_profile")
+        for name, p in (c.get("profiles") or {}).items():
+            if not name.startswith("output:hdmi") or "+input" in name or name == active:
+                continue
+            if not p.get("available", True) or (c["name"], name) in active_profiles:
+                continue
+            desc = (c.get("properties") or {}).get("device.description", "") + " " + p.get("description", name)
+            items.append({"id": f"profile:{c['name']}|{name}", "name": friendly(desc),
+                          "default": False})
+    return items
+
+
+def set_output(ident):
+    if ident.startswith("profile:"):
+        card, profile = ident[len("profile:"):].split("|", 1)
+        pactl("set-card-profile", card, profile)
+        sink = next((s["name"] for s in pjson("list", "sinks")
+                     if (s.get("properties") or {}).get("device.name") == card), None)
+        if not sink:
+            raise RuntimeError("That connection didn't produce an output. Is the TV on?")
+    else:
+        sink = ident[len("sink:"):]
+    pactl("set-default-sink", sink)
+    for si in pjson("list", "sink-inputs"):
+        try:
+            pactl("move-sink-input", str(si["index"]), sink)
+        except RuntimeError:
+            pass
+    return sink
+
+
+def main(argv):
+    try:
+        if len(argv) > 1 and argv[1] == "list":
+            print(json.dumps(outputs()))
+            return 0
+        if len(argv) > 2 and argv[1] == "set":
+            print(set_output(argv[2]))
+            return 0
+    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

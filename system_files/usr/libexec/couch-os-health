@@ -1,0 +1,364 @@
+#!/usr/bin/python3
+"""CouchOS health tools.
+
+  couch-os-health system           JSON: temperatures, fans, memory, uptime (any user)
+  couch-os-health drives           root: JSON drive health (SMART) and wrong-size check
+  couch-os-health fix-size DEV     root: remove a hidden area so a drive shows its full size
+  couch-os-health space            JSON: what "Free up space" would clear (any user)
+  couch-os-health clean            clear the user-side items (any user)
+  couch-os-health clean-system     root: unused Flatpak parts, old logs, update caches
+  couch-os-health report           write a support report to ~/Documents and print its path
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+SYS = os.environ.get("COUCHOS_SYS", "/sys")
+HOME = os.path.expanduser("~")
+STEAM = os.path.join(HOME, ".local/share/Steam")
+
+
+def out(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def quiet(cmd, timeout=600):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def read(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def human(n):
+    for unit, size in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
+        if n >= size:
+            return f"{n / size:.1f} {unit}"
+    return f"{n} B"
+
+
+# ---------------------------------------------------------------- system
+def hwmon():
+    """{chip name: {"temps": [(label, C)], "fans": [(label, rpm)]}}"""
+    chips = {}
+    for h in sorted(glob.glob(os.path.join(SYS, "class/hwmon/hwmon*"))):
+        name = read(os.path.join(h, "name")) or os.path.basename(h)
+        c = chips.setdefault(name, {"temps": [], "fans": []})
+        for t in sorted(glob.glob(os.path.join(h, "temp*_input"))):
+            v = read(t)
+            if v and v.lstrip("-").isdigit():
+                label = read(t.replace("_input", "_label")) or name
+                c["temps"].append((label, int(v) / 1000))
+        for f in sorted(glob.glob(os.path.join(h, "fan*_input"))):
+            v = read(f)
+            if v and v.isdigit() and int(v) > 0:
+                c["fans"].append((read(f.replace("_input", "_label")) or os.path.basename(f)[:4], int(v)))
+    return chips
+
+
+def system():
+    lines, warn = [], []
+    chips = hwmon()
+    core = chips.get("coretemp", {}).get("temps", [])
+    pkg = [t for l, t in core if l.lower().startswith("package")]
+    cpu = max(pkg or [t for _, t in core] or [0]) or None
+    if cpu:
+        lines.append(f"CPU: {cpu:.0f} °C")
+        if cpu >= 85:
+            warn.append("CPU is very hot. Check the case fans and dust filters.")
+    g = out(["nvidia-smi", "--query-gpu=temperature.gpu,fan.speed,utilization.gpu,power.draw",
+             "--format=csv,noheader,nounits"])
+    if g:
+        p = [x.strip() for x in g.splitlines()[0].split(",")] + ["", "", "", ""]
+        lines.append(f"GPU: {p[0]} °C, fan {p[1]}%, busy {p[2]}%, {p[3].split('.')[0]} W")
+        if p[0].isdigit() and int(p[0]) >= 87:
+            warn.append("GPU is very hot. Make sure its fan and the case vents aren't blocked.")
+    for name in ("drivetemp", "nvme"):
+        for label, t in chips.get(name, {}).get("temps", [])[:4]:
+            lines.append(f"Drive ({label}): {t:.0f} °C")
+    for name, c in chips.items():
+        for label, rpm in c["fans"]:
+            lines.append(f"Fan {label}: {rpm} rpm")
+    mem = dict(re.findall(r"^(\w+):\s+(\d+)", read("/proc/meminfo") or "", re.M))
+    if mem.get("MemTotal"):
+        used = (int(mem["MemTotal"]) - int(mem.get("MemAvailable", 0))) * 1024
+        lines.append(f"Memory: {human(used)} used of {human(int(mem['MemTotal']) * 1024)}")
+    try:
+        du = shutil.disk_usage("/var/home" if os.path.isdir("/var/home") else HOME)
+        lines.append(f"Storage: {human(du.free)} free of {human(du.total)}")
+        if du.free < 30e9:
+            warn.append("Storage is getting full. Try Free up space, or uninstall a game you've finished.")
+    except OSError:
+        pass
+    up = float((read("/proc/uptime") or "0").split()[0])
+    lines.append(f"On for: {int(up // 86400)} d {int(up % 86400 // 3600)} h {int(up % 3600 // 60)} min"
+                 if up >= 86400 else f"On for: {int(up // 3600)} h {int(up % 3600 // 60)} min")
+    load = os.getloadavg()[0]
+    lines.append(f"Load: {load:.1f} (of {os.cpu_count()} threads)")
+    return {"lines": lines, "warnings": warn}
+
+
+# ---------------------------------------------------------------- drives
+def system_disks():
+    found = set()
+    for m in ("/", "/sysroot", "/boot", "/var", "/var/home"):
+        src = re.sub(r"\[.*\]$", "", out(["findmnt", "-n", "-o", "SOURCE", "--target", m]))
+        if src.startswith("/dev/"):
+            for line in out(["lsblk", "-n", "-s", "-o", "PATH,TYPE", src]).splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[1] == "disk":
+                    found.add(parts[0])
+    return found
+
+
+def disks():
+    data = json.loads(out(["lsblk", "-J", "-b", "-o", "PATH,SIZE,MODEL,VENDOR,TRAN,TYPE,ROTA"]) or "{}")
+    return [d for d in data.get("blockdevices", [])
+            if d.get("type") == "disk" and not re.match(r"/dev/(zram|loop|sr|ram|nbd)", d["path"])]
+
+
+def smart(d):
+    args = ["smartctl", "-j", "-a", d["path"]]
+    if (d.get("tran") or "") == "usb":
+        args[3:3] = ["-d", "sat"]
+    try:
+        return json.loads(subprocess.run(args, capture_output=True, text=True, timeout=60).stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def hidden_area(path):
+    """(current_sectors, native_sectors) if hdparm reports a hidden area, else None."""
+    m = re.search(r"max sectors\s*=\s*(\d+)/(\d+)", out(["hdparm", "-N", path]))
+    if m and int(m.group(1)) < int(m.group(2)):
+        return int(m.group(1)), int(m.group(2))
+    return None
+
+
+def drive_report(d, system):
+    s = smart(d)
+    name = " ".join(x for x in ((d.get("vendor") or "").strip().replace("ATA", ""), (d.get("model") or "").strip()) if x) or "Drive"
+    r = {"path": d["path"], "name": name, "size": human(d["size"]), "system": d["path"] in system,
+         "lines": [], "verdict": "No health data", "fix_size": None}
+    passed = (s.get("smart_status") or {}).get("passed")
+    attrs = {a["id"]: a for a in (s.get("ata_smart_attributes") or {}).get("table", [])}
+    life = None
+    nv = s.get("nvme_smart_health_information_log") or {}
+    if "percentage_used" in nv:
+        life = max(0, 100 - nv["percentage_used"])
+    for aid in (169, 231, 202, 233, 177):    # vendors use different IDs for "life left"
+        if life is None and aid in attrs:
+            life = attrs[aid].get("value")
+    realloc = (attrs.get(5) or {}).get("raw", {}).get("value", 0) or nv.get("media_errors", 0)
+    pending = (attrs.get(197) or {}).get("raw", {}).get("value", 0)
+    if passed is False or pending > 0 or realloc > 50:
+        r["verdict"] = "Failing: copy off anything you need and replace it"
+    elif life is not None and life < 15:
+        r["verdict"] = f"Worn out soon ({life}% life left)"
+    elif passed is not None:
+        r["verdict"] = "Good" + (f" ({life}% life left)" if life is not None else "")
+    hours = (s.get("power_on_time") or {}).get("hours")
+    if hours is not None:
+        r["lines"].append(f"Used for {hours:,} hours (~{hours / 8760:.1f} years switched on)")
+    temp = (s.get("temperature") or {}).get("current")
+    if temp:
+        r["lines"].append(f"Temperature {temp} °C")
+    if realloc:
+        r["lines"].append(f"{realloc} worn-out spots replaced")
+    cap = (s.get("user_capacity") or {}).get("bytes")
+    ha = hidden_area(d["path"]) if (d.get("tran") or "") != "nvme" else None
+    if ha:
+        hidden = (ha[1] - ha[0]) * 512
+        r["lines"].append(f"Shows {human(ha[0] * 512)}, but {human(hidden)} is hidden by a "
+                          f"protected area (often left by an old PC). It can be restored.")
+        if not r["system"]:
+            r["fix_size"] = d["path"]
+    elif cap and abs(cap - d["size"]) > 1e9:
+        r["lines"].append(f"Reports {human(cap)} to SMART but {human(d['size'])} to Linux.")
+    elif d["size"] < 64e9 and (d.get("tran") or "") != "usb" and not d.get("rota"):
+        r["lines"].append("Smaller than expected? If it's a 500 GB SSD showing this small, the "
+                          "drive itself is reporting the wrong size, which usually means it has failed.")
+    return r
+
+
+def drives():
+    system = system_disks()
+    return [drive_report(d, system) for d in disks()]
+
+
+def fix_size(path):
+    if path in system_disks() or path not in {d["path"] for d in disks()}:
+        print("Not allowed on that drive.", file=sys.stderr)
+        return 2
+    ha = hidden_area(path)
+    if not ha:
+        print("That drive has no hidden area.", file=sys.stderr)
+        return 1
+    r = subprocess.run(["hdparm", "--yes-i-know-what-i-am-doing", "-N", f"p{ha[1]}", path],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stderr.strip() or "The drive refused.", file=sys.stderr)
+        return 1
+    print(f"Done. Shut down fully (or unplug the drive) and back on; it will then show "
+          f"{human(ha[1] * 512)}. Then use Drive Eraser to format it.")
+    return 0
+
+
+# ---------------------------------------------------------------- space
+def installed_appids():
+    ids = set()
+    vdf = read(os.path.join(STEAM, "steamapps/libraryfolders.vdf")) or ""
+    libs = [STEAM] + re.findall(r'"path"\s+"([^"]+)"', vdf)
+    for lib in libs:
+        for m in glob.glob(os.path.join(lib, "steamapps/appmanifest_*.acf")):
+            ids.add(re.sub(r"\D", "", os.path.basename(m)))
+    return ids
+
+
+def dir_size(path):
+    total = 0
+    for root, _dirs, files in os.walk(path, onerror=lambda e: None):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def space_items():
+    items = []
+    shader = os.path.join(STEAM, "steamapps/shadercache")
+    if os.path.isdir(shader):
+        keep = installed_appids()
+        stale = [os.path.join(shader, d) for d in os.listdir(shader) if d.isdigit() and d not in keep]
+        if stale:
+            items.append({"key": "shaders", "name": f"Shader caches of {len(stale)} uninstalled games",
+                          "bytes": sum(dir_size(p) for p in stale), "paths": stale})
+    cache = os.path.join(HOME, ".cache")
+    if os.path.isdir(cache):
+        # leave caches the desktop holds open while it runs
+        paths = [os.path.join(cache, x) for x in os.listdir(cache)
+                 if not x.startswith(("ksycoca", "plasma", "kwin", "kscreen", "fontconfig", "mesa_shader"))]
+        items.append({"key": "cache", "name": "Temporary app files (thumbnails, browser caches)",
+                      "bytes": sum(dir_size(p) if os.path.isdir(p) else os.path.getsize(p) for p in paths),
+                      "paths": paths})
+    trash = os.path.join(HOME, ".local/share/Trash")
+    if os.path.isdir(trash):
+        items.append({"key": "trash", "name": "Trash", "bytes": dir_size(trash),
+                      "paths": [os.path.join(trash, x) for x in ("files", "info", "expunged")]})
+    items.append({"key": "system", "name": "Unused app parts, old logs and update caches (asks for password)",
+                  "bytes": None, "paths": []})
+    return items
+
+
+def clean():
+    freed = 0
+    for it in space_items():
+        for p in it["paths"]:
+            size = dir_size(p) if os.path.isdir(p) else (os.path.getsize(p) if os.path.exists(p) else 0)
+            try:
+                shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+                freed += size
+            except OSError:
+                pass
+    quiet(["flatpak", "uninstall", "--user", "--unused", "-y", "--noninteractive"])
+    print(f"Freed {human(freed)}.")
+    return 0
+
+
+def clean_system():
+    for cmd in (["flatpak", "uninstall", "--system", "--unused", "-y", "--noninteractive"],
+                ["journalctl", "--vacuum-size=300M"],
+                ["rpm-ostree", "cleanup", "--base", "--repomd"]):
+        quiet(cmd)
+    print("System clean-up done. Your previous CouchOS version is kept for Roll Back.")
+    return 0
+
+
+# ---------------------------------------------------------------- report
+SECRET = re.compile(r"(serial[\w ]*[:=]\s*)\S+|(token[\w ]*[:=]\s*)\S+|(password[\w ]*[:=]\s*)\S+", re.I)
+
+
+def report():
+    folder = os.path.join(HOME, "Documents")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, time.strftime("CouchOS-report-%Y-%m-%d-%H%M.txt"))
+    sections = [
+        ("CouchOS", ["couch-os", "status"]),
+        ("System versions", ["rpm-ostree", "status"]),
+        ("Kernel", ["uname", "-r"]),
+        ("Health", ["/usr/libexec/couch-os-health", "system"]),
+        ("GPU", ["nvidia-smi", "--query-gpu=name,driver_version,temperature.gpu,memory.used,memory.total,"
+                 "power.draw,clocks.gr,pstate", "--format=csv"]),
+        ("Drivers", ["/usr/libexec/couch-os-drivers", "status"]),
+        ("BIOS settings", ["/usr/libexec/couch-os-bios", "list"]),
+        ("Displays", ["kscreen-doctor", "-o"]),
+        ("Sound outputs", ["/usr/libexec/couch-os-sound", "list"]),
+        ("Drives", ["lsblk", "-o", "NAME,SIZE,MODEL,TRAN,TYPE,FSTYPE,LABEL,MOUNTPOINTS"]),
+        ("Free space", ["df", "-h", "/var/home", "/sysroot"]),
+        ("USB devices", ["lsusb"]),
+        ("Controllers wake", ["/usr/libexec/couch-os-wake", "status"]),
+        ("Apps", ["flatpak", "list", "--app", "--columns=application,version"]),
+        ("Failed services (system)", ["systemctl", "--failed", "--no-pager"]),
+        ("Failed services (user)", ["systemctl", "--user", "--failed", "--no-pager"]),
+        ("CouchOS services", ["systemctl", "--user", "--no-pager", "status", "couch-os-steam-library",
+                              "couch-os-padshortcut", "couch-os-photoframe-idle"]),
+        ("Warnings this boot (system)", ["journalctl", "-b", "-p", "warning", "-n", "250", "--no-pager"]),
+        ("Warnings this boot (user)", ["journalctl", "--user", "-b", "-p", "warning", "-n", "150", "--no-pager"]),
+    ]
+    with open(path, "w") as fh:
+        fh.write(f"CouchOS support report, {time.strftime('%Y-%m-%d %H:%M')}\n")
+        fh.write("Serial numbers, passwords and tokens are left out.\n")
+        for title, cmd in sections:
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                text = (r.stdout + (r.stderr if r.returncode else "")).strip()
+            except (OSError, subprocess.TimeoutExpired) as e:
+                text = f"(couldn't run: {e})"
+            text = SECRET.sub(lambda m: (m.group(1) or m.group(2) or m.group(3)) + "[removed]", text)
+            fh.write(f"\n===== {title}\n{text or '(nothing)'}\n")
+    print(path)
+    return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "system":
+        print(json.dumps(system()))
+    elif cmd == "drives":
+        print(json.dumps(drives()))
+    elif cmd == "fix-size" and len(argv) > 2:
+        return fix_size(argv[2])
+    elif cmd == "space":
+        print(json.dumps([{k: v for k, v in i.items() if k != "paths"} for i in space_items()]))
+    elif cmd == "clean":
+        return clean()
+    elif cmd == "clean-system":
+        return clean_system()
+    elif cmd == "report":
+        return report()
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

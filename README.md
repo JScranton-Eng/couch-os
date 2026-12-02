@@ -137,7 +137,13 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Erase a drive | App menu → **Drive Eraser** (or `couch-os erase`): pick a USB stick or extra drive, choose complete erase (SSD erase command, or zeros over everything) or quick, format as exFAT, NTFS or ext4. Your CouchOS drive is never listed, and you type the drive's name to confirm |
 | BIOS settings | Control Center → **BIOS Settings**: see each setting next to the CouchOS recommendation, **Apply all recommended**, set a **Scheduled power-on** time, or restart into BIOS setup. Changes ask for your password and apply at the next restart. Only safe settings are offered; storage, boot mode, Secure Boot and memory stay in BIOS setup (F1). Terminal: `couch-os bios` |
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
-| Update, restart, shut down, Wi-Fi, Bluetooth, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
+| Update, Wi-Fi, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
+| Sleep, restart, shut down | Control Center → **Power**. **Wake with controller** (on by default) lets a controller button wake CouchOS from sleep: works with USB receivers and Bluetooth adapters; some pads can't. Wake from your phone via Moonlight works too |
+| Pair a controller | Control Center → **Controllers** → Pair a new controller, then follow the on-screen pairing-mode steps. Paired pads can be reconnected or forgotten there; Bluetooth headphones are in Bluetooth settings on the same page |
+| Switch sound to TV, headphones or speakers | Control Center → **Sound Output**. Playing sound moves with it |
+| Play CouchOS games on another screen | Control Center → **Game Streaming** → Turn streaming on (sets up Sunshine), then Pair: open Moonlight on the phone, tablet or PC and enter its PIN |
+| Console mode, start screen, controller shortcuts, Control Center at login, photo frame timing | Control Center → **Console Settings** |
+| Temperatures, drive condition, clean-up, support report | Control Center → **Health & Storage**: System health; Drive health (SMART wear, and restores the full size of a drive that shows too small because of a hidden area); Free up space (caches of uninstalled games, temporary files, trash, unused app parts, old logs; your previous version is kept for Roll Back); **Create a support report** saves a text file to Documents (serial numbers and passwords left out) to attach when asking for help |
 | Big Picture opens on Home instead of the Library | `couch-os console home` (back to Library: `couch-os console library`) |
 | Reach the box from anywhere (Moonlight away from home, remote help) | **Remote Access** tile, or `couch-os remote setup`. Scan the QR code with your phone and sign in to Tailscale there |
 | Normal login screen instead of auto-login | `couch-os console off` (turn back on with `couch-os console on`) |
@@ -219,6 +225,10 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-photoframe-idle   Starts it when the TV is idle
   usr/libexec/couch-os-gameboost         Game Boost presets (edits Steam launch options safely)
   usr/libexec/couch-os-drivers           Drivers & GPU page, firmware list, update driver guard
+  usr/libexec/couch-os-health            Health & Storage: sensors, drive health, clean-up, support report
+  usr/libexec/couch-os-sound             Sound Output switcher (pactl)
+  usr/libexec/couch-os-bt                Controller pairing (bluetoothctl)
+  usr/libexec/couch-os-wake              Wake from sleep with controllers (udev rule + boot service)
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)
   usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture

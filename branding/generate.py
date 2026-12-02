@@ -270,6 +270,33 @@ def icon_mask(kind, size):
             d.line([S * x, S * 0.12, S * x, S * 0.88], fill=255, width=round(lw * 0.7))
             d.rounded_rectangle([S * (x - 0.1), S * (knob - 0.07), S * (x + 0.1), S * (knob + 0.07)],
                                 radius=S * 0.04, fill=255)
+    elif kind == "speaker":
+        d.polygon([(S * .12, S * .38), (S * .3, S * .38), (S * .52, S * .18), (S * .52, S * .82),
+                   (S * .3, S * .62), (S * .12, S * .62)], fill=255)
+        for r in (.18, .3):
+            d.arc([S * (.5 - r), S * (.5 - r), S * (.5 + r) + S * .14, S * (.5 + r)], -45, 45,
+                  fill=255, width=round(lw * .7))
+    elif kind == "cast":
+        d.rounded_rectangle([S * .1, S * .2, S * .9, S * .72], radius=S * .06, outline=255, width=round(lw * .7))
+        d.polygon([(S * .38, S * .86), (S * .62, S * .86), (S * .5, S * .72)], fill=255)
+        for r in (.12, .22):
+            d.arc([S * (.5 - r), S * (.6 - r), S * (.5 + r), S * (.6 + r)], 220, 320, fill=255, width=round(lw * .6))
+        d.ellipse([S * .46, S * .54, S * .54, S * .62], fill=255)
+    elif kind == "cog":
+        import math
+        cx = cy = S / 2
+        for i in range(8):
+            a0 = math.radians(i * 45)
+            d.line([cx + math.cos(a0) * S * .2, cy + math.sin(a0) * S * .2,
+                    cx + math.cos(a0) * S * .42, cy + math.sin(a0) * S * .42], fill=255, width=round(S * .13))
+        d.ellipse([S * .2, S * .2, S * .8, S * .8], fill=255)
+        d.ellipse([S * .38, S * .38, S * .62, S * .62], fill=0)
+    elif kind == "heart":
+        d.ellipse([S * .1, S * .18, S * .52, S * .6], fill=255)
+        d.ellipse([S * .48, S * .18, S * .9, S * .6], fill=255)
+        d.polygon([(S * .13, S * .48), (S * .87, S * .48), (S * .5, S * .88)], fill=255)
+        d.line([(S * .18, S * .47), (S * .36, S * .47), (S * .44, S * .3), (S * .54, S * .64),
+                (S * .62, S * .47), (S * .82, S * .47)], fill=0, width=round(lw * .55), joint="curve")
     elif kind == "printer":
         d.rectangle([S * 0.28, S * 0.1, S * 0.72, S * 0.36], outline=255, width=lw)
         d.rounded_rectangle([S * 0.1, S * 0.36, S * 0.9, S * 0.7], radius=S * 0.06, outline=255, width=lw)
@@ -605,7 +632,7 @@ def main():
     center = os.path.join(ROOT, "system_files/usr/share/couch-os/center")
     os.makedirs(center, exist_ok=True)
     for kind in ("tv", "update", "restart", "shutdown", "wifi", "bluetooth", "phone", "remote",
-                 "gamepad", "grid", "atom", "package", "undo", "chip", "help", "photo", "gauge", "printer", "sliders"):
+                 "gamepad", "grid", "atom", "package", "undo", "chip", "help", "photo", "gauge", "printer", "sliders", "speaker", "cast", "cog", "heart"):
         gradient_icon(kind, 112).save(os.path.join(center, f"{kind}.png"), optimize=True)
     couch_icon(256).save(os.path.join(center, "couchos.png"), optimize=True)
     steam_tile(600, 900, "Control Center", "grid").save(os.path.join(ART, "center-portrait.png"), optimize=True)

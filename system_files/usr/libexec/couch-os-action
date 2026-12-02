@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # CouchOS system actions, launched from the "CouchOS System" tiles in Steam.
-#   couch-os-action update | restart | shutdown | wifi | bluetooth | remote | family | firmware [DEVICE]
+#   couch-os-action update | restart | shutdown | wifi | bluetooth | remote | family | firmware [DEVICE] | streaming on|off
 # Text actions open in a full-screen terminal sized for a TV.
 # To cancel a countdown: Steam button -> Exit game.
 set -uo pipefail
@@ -42,6 +42,26 @@ case "$ACTION" in
         ;;
     bluetooth)
         exec systemsettings kcm_bluetooth
+        ;;
+    streaming)
+        in_terminal
+        if [[ "${2:-on}" == "off" ]]; then
+            banner "Turning game streaming off"
+            ujust setup-sunshine disable 2>&1 | sed 's/^/   /'
+        else
+            banner "Turning game streaming on"
+            echo "   Setting up Sunshine, the streaming host Moonlight connects to."
+            echo
+            ujust setup-sunshine enable 2>&1 | sed 's/^/   /'
+        fi
+        rc=${PIPESTATUS[0]}
+        echo
+        if [[ $rc -eq 0 ]]; then
+            printf '   \e[1;96mDone.\e[0m Back in the Control Center, open Game Streaming to pair a device.\n'
+        else
+            printf '   \e[1;93mThat did not finish (code %s).\e[0m Try again, or use the Bazzite Portal app.\n' "$rc"
+        fi
+        finish 20
         ;;
     firmware)
         in_terminal
@@ -92,7 +112,7 @@ case "$ACTION" in
         fi
         echo
         if [[ $rc -eq 0 ]]; then
-            printf '   \e[1;96mUpdate finished.\e[0m Use the Restart tile to switch to it.\n'
+            printf '   \e[1;96mUpdate finished.\e[0m Restart (Control Center → Power) to switch to it.\n'
             drv=$(/usr/libexec/couch-os-drivers status 2>/dev/null | jq -r '.staged.driver // empty' 2>/dev/null)
             [[ -n "$drv" ]] && printf '   NVIDIA driver in this update: %s\n' "$drv"
         else

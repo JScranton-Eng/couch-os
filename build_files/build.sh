@@ -24,7 +24,11 @@ chmod 0755 \
     /usr/libexec/couch-os-gameboost \
     /usr/libexec/couch-os-bios \
     /usr/libexec/couch-os-drivers \
-    /usr/libexec/couch-os-erase
+    /usr/libexec/couch-os-erase \
+    /usr/libexec/couch-os-health \
+    /usr/libexec/couch-os-sound \
+    /usr/libexec/couch-os-bt \
+    /usr/libexec/couch-os-wake
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -45,6 +49,8 @@ dnf5 install -y python3-pyqt6-base kde-connect
 dnf5 install -y --skip-unavailable print-manager
 # Drive Eraser: exFAT and NTFS formatting
 dnf5 install -y --skip-unavailable exfatprogs ntfsprogs
+# Health page: drive health (SMART) and hidden-area check
+dnf5 install -y --skip-unavailable smartmontools hdparm
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
@@ -142,6 +148,10 @@ if command -v firewall-offline-cmd >/dev/null; then
     ZONE="$(firewall-offline-cmd --get-default-zone)"
     firewall-offline-cmd --zone="$ZONE" --add-service=kdeconnect || echo "kdeconnect already allowed in $ZONE"
     firewall-offline-cmd --zone="$ZONE" --add-service=mdns || echo "mdns already allowed in $ZONE"
+    # Game Streaming (Sunshine host for Moonlight). Nothing listens unless streaming is turned on.
+    for p in 47984/tcp 47989/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 48002/udp 48010/udp; do
+        firewall-offline-cmd --zone="$ZONE" --add-port="$p" >/dev/null || echo "$p already open in $ZONE"
+    done
 fi
 
 ### 9. Services
@@ -153,6 +163,8 @@ systemctl enable couch-os-autologin.service
 systemctl enable couch-os-bios-cache.service
 # Blocks updates whose NVIDIA driver can't run this GPU (590+ dropped Maxwell/Pascal)
 systemctl enable couch-os-driver-guard.path
+# Lets controllers and their receivers wake the PC from sleep
+systemctl enable couch-os-wake.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop

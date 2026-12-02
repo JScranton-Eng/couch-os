@@ -29,7 +29,9 @@ chmod 0755 \
     /usr/libexec/couch-os-sound \
     /usr/libexec/couch-os-bt \
     /usr/libexec/couch-os-wake \
-    /usr/libexec/couch-os-phonebuttons
+    /usr/libexec/couch-os-phonebuttons \
+    /usr/libexec/couch-os-tv \
+    /usr/lib/systemd/system-sleep/couch-os-tv
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -52,6 +54,8 @@ dnf5 install -y --skip-unavailable print-manager
 dnf5 install -y --skip-unavailable exfatprogs ntfsprogs
 # Health page: drive health (SMART) and hidden-area check
 dnf5 install -y --skip-unavailable smartmontools hdparm
+# TV power control (Fire TV / Android TV over the network)
+dnf5 install -y --skip-unavailable android-tools
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
@@ -166,6 +170,8 @@ systemctl enable couch-os-bios-cache.service
 systemctl enable couch-os-driver-guard.path
 # Lets controllers and their receivers wake the PC from sleep
 systemctl enable couch-os-wake.service
+# TV on at boot/wake and optionally off at shut down (only once set up in Power -> TV)
+systemctl enable couch-os-tv-on.service couch-os-tv-off.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.service couch-os-phonebuttons.path
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop

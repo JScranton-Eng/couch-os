@@ -42,6 +42,7 @@ HEALTH = "/usr/libexec/couch-os-health"
 SOUND = "/usr/libexec/couch-os-sound"
 BT = "/usr/libexec/couch-os-bt"
 WAKE_OFF = "/etc/couch-os/wake-off"
+TV_CONF = "/etc/couch-os/tv.json"
 SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
@@ -879,7 +880,9 @@ class Center(QWidget):
     # ---- power
     def do_power(self):
         wake = not os.path.exists(WAKE_OFF)
-        items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}"]
+        tv = self.tv_conf()
+        items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}",
+                 f"TV power:  on with CouchOS (HDMI {tv.get('hdmi', 1)})" if tv else "TV power:  set up"]
         note = ("Sleep keeps everything where it is and uses very little power. Wake it with the "
                 "power button, from your phone, or with a controller button when Wake with "
                 "controller is on (works with USB receivers and Bluetooth; some pads can't).")
@@ -890,6 +893,8 @@ class Center(QWidget):
             self.do_restart()
         elif c == 2:
             self.do_shutdown()
+        elif c == 4:
+            self.do_tv()
         elif c == 3:
             ok, _, err = self.admin_sync("Waiting for your password...", "wake-off" if wake else "wake-on")
             if ok:
@@ -897,6 +902,81 @@ class Center(QWidget):
                           "Controllers won't wake CouchOS from sleep any more.")
             elif err:
                 self.tell(f"That didn't work: {err}")
+
+    # ---- TV power (Fire TV / Android TV over the network)
+    def tv_conf(self):
+        try:
+            with open(TV_CONF) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return None
+
+    def do_tv(self):
+        tv = self.tv_conf()
+        if not tv:
+            self.tv_setup()
+            return
+        name = tv.get("model") or "TV"
+        items = [f"Turn the TV off when CouchOS sleeps or shuts down:  {'On' if tv.get('off_with_pc') else 'Off'}",
+                 f"CouchOS is on input:  HDMI {tv.get('hdmi', 1)}",
+                 "Test: turn the TV on now", "Set up again", "Forget this TV"]
+        c = self.pick(f"TV power: {name}", items, "The TV turns on and switches to CouchOS when "
+                      "CouchOS starts or wakes from sleep.", width=860)
+        if c == 0:
+            self.admin_sync("Saving...", "tv-set", "off-with-pc", "off" if tv.get("off_with_pc") else "on")
+        elif c == 1:
+            self.tv_pick_input(tv)
+        elif c == 2:
+            ok, _, err = self.admin_sync("Turning the TV on (up to a minute)...", "tv-on")
+            if not ok and err:
+                self.tell(err)
+        elif c == 3:
+            self.tv_setup()
+        elif c == 4 and self.ask(f"Forget {name}? CouchOS will stop turning it on.", yes="Forget"):
+            self.admin_sync("Forgetting...", "tv-forget")
+
+    def tv_pick_input(self, tv):
+        k = self.pick("Which input is CouchOS on?", [f"HDMI {n}" for n in range(1, 5)],
+                      "The TV input the workstation's cable is plugged into.", width=560)
+        if k is not None:
+            self.admin_sync("Saving...", "tv-set", "hdmi", str(k + 1))
+
+    def tv_setup(self):
+        steps = ("CouchOS can turn your Fire TV on when it starts or wakes. One-time setup on the TV:\n\n"
+                 "1.  Settings → My Fire TV → Developer Options → turn on ADB debugging\n"
+                 "     (No Developer Options? Settings → My Fire TV → highlight About and press OK 7 times.)\n"
+                 "2.  Keep the TV on, then choose Search.")
+        if not self.ask(steps, yes="Search"):
+            return
+        found = self.admin_sync("Looking for your TV on the network...", "tv-discover")
+        try:
+            tvs = json.loads(found[1]) if found[0] else []
+        except ValueError:
+            tvs = []
+        if not tvs:
+            if found[0]:
+                self.tell("No TV found. Check ADB debugging is on and the TV is on the same network, "
+                          "then try again.")
+            return
+        c = 0 if len(tvs) == 1 else self.pick("Which one is your TV?",
+                                              [f"{t['name'] or 'TV'}  ({t['ip']})" for t in tvs], width=640)
+        if c is None:
+            return
+        self.tell("Next, the TV asks whether to allow this computer. Tick Always allow from this "
+                  "computer, then choose OK on the TV.")
+        ok, msg, err = self.admin_sync("Waiting for you to allow it on the TV (up to a minute)...",
+                                       "tv-setup", tvs[c]["ip"])
+        if not ok:
+            if err:
+                self.tell(err)
+            return
+        self.tv_pick_input(self.tv_conf() or {})
+        if self.ask(f"{msg} Now test it: turn the TV off with its remote, wait 10 seconds, then "
+                    "choose Test.", yes="Test", no="Skip"):
+            ok, _, err = self.admin_sync("Turning the TV on (up to a minute)...", "tv-on")
+            self.tell("It works. The TV will come on with CouchOS from now on." if ok else
+                      (err or "The TV didn't respond.") + " Some Fire TVs switch off their network "
+                      "a few minutes after being turned off; if so, this only works for a short time.")
 
     # ---- console settings
     def do_settings(self):

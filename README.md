@@ -139,6 +139,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
 | Update, Wi-Fi, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Sleep, restart, shut down | Control Center → **Power**. **Wake with controller** (on by default) lets a controller button wake CouchOS from sleep: works with USB receivers and Bluetooth adapters; some pads can't. Wake from your phone via Moonlight works too |
+| TV turns on with CouchOS | Control Center → **Power** → **TV power** (Fire TV and other Android TV sets). One-time: on the TV, Settings → My Fire TV → Developer Options → **ADB debugging** on, then Search and choose **Always allow** on the TV. The TV then turns on and switches to CouchOS's HDMI input whenever CouchOS starts or wakes; optionally it turns off when CouchOS sleeps or shuts down (not on restart). The graphics card has no HDMI-CEC, so this works over the network instead |
 | Pair a controller | Control Center → **Controllers** → Pair a new controller, then follow the on-screen pairing-mode steps. Paired pads can be reconnected or forgotten there; Bluetooth headphones are in Bluetooth settings on the same page |
 | Switch sound to TV, headphones or speakers | Control Center → **Sound Output**. Playing sound moves with it |
 | Play CouchOS games on another screen | Control Center → **Game Streaming** → Turn streaming on (sets up Sunshine), then Pair: open Moonlight on the phone, tablet or PC and enter its PIN |
@@ -230,6 +231,7 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-bt                Controller pairing (bluetoothctl)
   usr/libexec/couch-os-wake              Wake from sleep with controllers (udev rule + boot service)
   usr/libexec/couch-os-phonebuttons      CouchOS buttons for KDE Connect phones (Run command)
+  usr/libexec/couch-os-tv                TV power over the network (adb + Wake-on-LAN), sleep hook and services
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)
   usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture

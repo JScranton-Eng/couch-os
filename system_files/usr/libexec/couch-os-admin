@@ -40,6 +40,21 @@ case "${1:-}" in
         mkdir -p /etc/couch-os && touch /etc/couch-os/wake-off
         exec /usr/libexec/couch-os-wake apply
         ;;
+    tv-discover)
+        exec /usr/libexec/couch-os-tv discover
+        ;;
+    tv-setup)
+        exec /usr/libexec/couch-os-tv setup "${2:-}"
+        ;;
+    tv-on)
+        exec /usr/libexec/couch-os-tv on
+        ;;
+    tv-set)
+        exec /usr/libexec/couch-os-tv set "${2:-}" "${3:-}"
+        ;;
+    tv-forget)
+        exec /usr/libexec/couch-os-tv forget
+        ;;
     erase)
         # Interactive; never offers the drive CouchOS runs from
         exec /usr/libexec/couch-os-erase
@@ -53,7 +68,7 @@ case "${1:-}" in
         exec /usr/libexec/couch-os-bios set "$@"
         ;;
     *)
-        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|erase|drive-health|fix-size DEV|clean-system|wake-on|wake-off|bios-dump|bios-set NAME VALUE..." >&2
+        echo "Usage: couch-os-admin rollback|console-off|console-on|apps|tv-discover|tv-setup IP|tv-on|tv-set KEY VALUE|tv-forget|erase|drive-health|fix-size DEV|clean-system|wake-on|wake-off|bios-dump|bios-set NAME VALUE..." >&2
         exit 2
         ;;
 esac

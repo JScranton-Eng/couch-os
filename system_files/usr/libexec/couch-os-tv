@@ -1,0 +1,228 @@
+#!/usr/bin/python3
+"""CouchOS TV power control for Fire TV (and other Android TV) sets, over the network.
+
+Root only (Control Center asks for your password; boot/wake/shutdown run it themselves).
+
+  couch-os-tv discover         JSON list of TVs on the network with ADB debugging on
+  couch-os-tv setup IP         connect (approve "Always allow" on the TV) and save it
+  couch-os-tv on               wake the TV and switch to CouchOS's HDMI input
+  couch-os-tv off              put the TV to sleep
+  couch-os-tv off-if-enabled   off, only if "turn off with CouchOS" is on (not on restart)
+  couch-os-tv set off-with-pc on|off
+  couch-os-tv set hdmi 1-4
+  couch-os-tv status           JSON settings
+  couch-os-tv forget
+"""
+import concurrent.futures
+import ipaddress
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+CONF = os.environ.get("COUCHOS_TV_CONF", "/etc/couch-os/tv.json")
+PORT = 5555
+KEY_WAKEUP, KEY_SLEEP = 224, 223
+KEY_HDMI = {1: 243, 2: 244, 3: 245, 4: 246}   # KEYCODE_TV_INPUT_HDMI_1..4
+
+
+def adb(*args, timeout=15):
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def load():
+    try:
+        with open(CONF) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def save(conf):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    with open(CONF + ".tmp", "w") as fh:
+        json.dump(conf, fh, indent=1)
+    os.replace(CONF + ".tmp", CONF)
+
+
+def target(conf):
+    return f"{conf['ip']}:{PORT}"
+
+
+def state(serial):
+    _, out = adb("-s", serial, "get-state", timeout=5)
+    return out.strip().splitlines()[-1] if out else ""
+
+
+def connect(serial):
+    adb("connect", serial, timeout=8)
+    return state(serial) == "device"
+
+
+def wol(mac):
+    if not mac:
+        return
+    raw = bytes.fromhex(mac.replace(":", "").replace("-", ""))
+    packet = b"\xff" * 6 + raw * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for port in (9, 7):
+            try:
+                s.sendto(packet, ("255.255.255.255", port))
+            except OSError:
+                pass
+
+
+def mac_of(ip):
+    out = subprocess.run(["ip", "neigh", "show", ip], capture_output=True, text=True).stdout
+    m = re.search(r"lladdr ([0-9a-f:]{17})", out)
+    return m.group(1) if m else ""
+
+
+def local_networks():
+    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                         capture_output=True, text=True).stdout
+    nets = []
+    for m in re.finditer(r"inet (\d+\.\d+\.\d+\.\d+)/(\d+)", out):
+        net = ipaddress.ip_network(f"{m.group(1)}/{max(int(m.group(2)), 24)}", strict=False)
+        if net.is_private and not str(net).startswith("100."):   # skip Tailscale
+            nets.append(net)
+    return nets
+
+
+def port_open(ip):
+    try:
+        with socket.create_connection((str(ip), PORT), timeout=0.6):
+            return True
+    except OSError:
+        return False
+
+
+def discover():
+    hosts = [ip for net in local_networks() for ip in net.hosts()]
+    with concurrent.futures.ThreadPoolExecutor(64) as pool:
+        found = [str(ip) for ip, ok in zip(hosts, pool.map(port_open, hosts)) if ok]
+    result = []
+    for ip in found:
+        try:
+            name = socket.gethostbyaddr(ip)[0]
+        except OSError:
+            name = ""
+        result.append({"ip": ip, "name": name, "mac": mac_of(ip)})
+    return result
+
+
+def setup(ip):
+    try:
+        ipaddress.ip_address(ip)    # rejects anything that isn't an address
+    except ValueError:
+        print(f"'{ip}' isn't a network address.", file=sys.stderr)
+        return 2
+    serial = f"{ip}:{PORT}"
+    adb("disconnect", serial)
+    adb("connect", serial, timeout=10)
+    deadline = time.time() + 75      # time to press "Always allow" on the TV
+    while time.time() < deadline:
+        st = state(serial)
+        if st == "device":
+            break
+        time.sleep(2)
+        if st not in ("unauthorized", "authorizing"):
+            adb("connect", serial, timeout=8)
+    else:
+        print("The TV didn't allow the connection. On the TV, choose Always allow, then OK, "
+              "and try again.", file=sys.stderr)
+        return 1
+    _, model = adb("-s", serial, "shell", "getprop", "ro.product.model")
+    conf = load() or {}
+    conf.update({"ip": ip, "mac": mac_of(ip) or conf.get("mac", ""), "model": model.strip(),
+                 "hdmi": conf.get("hdmi", 1), "off_with_pc": conf.get("off_with_pc", False)})
+    save(conf)
+    print(f"Connected to {conf['model'] or 'the TV'}.")
+    return 0
+
+
+def on(wait=60):
+    conf = load()
+    if not conf:
+        return 0
+    serial = target(conf)
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        wol(conf.get("mac"))
+        if connect(serial):
+            adb("-s", serial, "shell", "input", "keyevent", str(KEY_WAKEUP))
+            time.sleep(3)
+            key = KEY_HDMI.get(int(conf.get("hdmi", 1)))
+            if key:
+                adb("-s", serial, "shell", "input", "keyevent", str(key))
+            print("TV on.")
+            return 0
+        time.sleep(3)
+    print("Couldn't reach the TV. Is it plugged in, with ADB debugging still on?", file=sys.stderr)
+    return 1
+
+
+def off():
+    conf = load()
+    if conf and connect(target(conf)):
+        adb("-s", target(conf), "shell", "input", "keyevent", str(KEY_SLEEP))
+        print("TV off.")
+        return 0
+    return 1
+
+
+def restarting():
+    jobs = subprocess.run(["systemctl", "list-jobs", "--no-legend"], capture_output=True, text=True).stdout
+    return "reboot.target" in jobs or "kexec.target" in jobs
+
+
+def main(argv):
+    if os.geteuid() != 0 and "COUCHOS_TV_CONF" not in os.environ:
+        print("Needs root: use the Control Center (Power → TV).", file=sys.stderr)
+        return 1
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "discover":
+        print(json.dumps(discover()))
+    elif cmd == "setup" and len(argv) > 2:
+        return setup(argv[2])
+    elif cmd == "on":
+        return on()
+    elif cmd == "off":
+        return off()
+    elif cmd == "off-if-enabled":
+        conf = load()
+        if conf and conf.get("off_with_pc") and not restarting():
+            off()
+    elif cmd == "set" and len(argv) > 3 and load():
+        conf = load()
+        if argv[2] == "off-with-pc" and argv[3] in ("on", "off"):
+            conf["off_with_pc"] = argv[3] == "on"
+        elif argv[2] == "hdmi" and argv[3] in ("1", "2", "3", "4"):
+            conf["hdmi"] = int(argv[3])
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+        save(conf)
+    elif cmd == "status":
+        print(json.dumps(load()))
+    elif cmd == "forget":
+        conf = load()
+        if conf:
+            adb("disconnect", target(conf))
+            os.remove(CONF)
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

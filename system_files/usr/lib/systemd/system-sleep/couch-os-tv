@@ -1,0 +1,8 @@
+#!/bin/sh
+# CouchOS: TV on when waking from sleep, off when going to sleep (if set up)
+[ -f /etc/couch-os/tv.json ] || exit 0
+case "$1" in
+    pre)  /usr/libexec/couch-os-tv off-if-enabled >/dev/null 2>&1 ;;
+    post) systemctl start --no-block couch-os-tv-on.service ;;
+esac
+exit 0

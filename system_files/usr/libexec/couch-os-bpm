@@ -37,8 +37,17 @@ def steam_cmd():
     return shutil.which("bazzite-steam") or shutil.which("steam") or "steam"
 
 
+def own_scope(cmd):
+    """Start cmd in its own systemd scope, so it keeps running if the service that
+    started it restarts (systemd stops everything left in a service when it does)."""
+    run_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+    if shutil.which("systemd-run") and run_dir and os.path.exists(os.path.join(run_dir, "systemd", "private")):
+        return ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", *cmd]
+    return cmd
+
+
 def steam_url(url):
-    subprocess.Popen([steam_cmd(), url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    subprocess.Popen(own_scope([steam_cmd(), url]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
 
 

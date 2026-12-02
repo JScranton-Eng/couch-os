@@ -9,6 +9,7 @@ game running.
 """
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -76,12 +77,22 @@ def should_start(limit):
     return True
 
 
+
+def own_scope(cmd):
+    """Start cmd in its own systemd scope, so it keeps running if the service that
+    started it restarts (systemd stops everything left in a service when it does)."""
+    run_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+    if shutil.which("systemd-run") and run_dir and os.path.exists(os.path.join(run_dir, "systemd", "private")):
+        return ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", *cmd]
+    return cmd
+
+
 def main():
     while True:
         time.sleep(CHECK_EVERY)
         limit = minutes() * 60
         if should_start(limit):
-            subprocess.Popen(["/usr/bin/couch-os-photoframe"], start_new_session=True)
+            subprocess.Popen(own_scope(["/usr/bin/couch-os-photoframe"]), start_new_session=True)
             time.sleep(limit)            # don't re-trigger straight after it closes
 
 

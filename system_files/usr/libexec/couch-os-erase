@@ -20,11 +20,15 @@ import time
 SYSTEM_MOUNTS = ["/", "/sysroot", "/boot", "/boot/efi", "/var", "/var/home", "/etc", "/usr"]
 BOLD, CYAN, YELLOW, RED, DIM, END = "\033[1;97m", "\033[1;96m", "\033[1;93m", "\033[1;91m", "\033[2m", "\033[0m"
 
-FORMATS = [  # key, menu text, mkfs tool, partition type, max label length
+FORMATS = [  # key, menu text, mkfs tool, partition type (old-style table), max label length
     ("exfat", "exFAT  - works on Windows, Mac, Linux, TVs and consoles (recommended)", "mkfs.exfat", "7", 11),
     ("ntfs", "NTFS   - Windows drives, large files", "mkfs.ntfs", "7", 32),
     ("ext4", "ext4   - Linux only (CouchOS, Steam games library)", "mkfs.ext4", "83", 16),
 ]
+# The old-style (MBR) table works everywhere but can't go past 2 TiB; bigger drives get GPT
+MBR_LIMIT = 2 * 1024 ** 4
+GPT_TYPE = {"7": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",     # Microsoft basic data (exFAT, NTFS)
+            "83": "0FC63DAF-8483-4772-8E79-3D69D8477DE4"}    # Linux filesystem
 
 
 def out(cmd):
@@ -156,7 +160,7 @@ def partition_and_format(d, fmt, label):
     key, _, tool, ptype, _ = fmt
     path = d["path"]
     sh(["wipefs", "-a", path], quiet=True)
-    table = f"label: dos\n,,{ptype}\n"
+    table = (f"label: gpt\n,,{GPT_TYPE[ptype]}\n" if d["size"] > MBR_LIMIT else f"label: dos\n,,{ptype}\n")
     r = subprocess.run(["sfdisk", "--quiet", "--wipe", "always", path], input=table, text=True)
     if r.returncode != 0:
         return False

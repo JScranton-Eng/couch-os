@@ -10,6 +10,7 @@ to (password read from NetworkManager, which may need your permission).
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -24,12 +25,32 @@ def nm(*args):
         return ""
 
 
+def unesc(v):
+    """nmcli's terse output escapes ':' and '\\' with a backslash."""
+    return re.sub(r"\\(.)", r"\1", v)
+
+
+def fields(line):
+    """Split one line of nmcli -t output on its unescaped colons."""
+    return [unesc(f) for f in re.split(r"(?<!\\):", line)]
+
+
 def current():
-    for line in nm("-t", "-f", "ACTIVE,SSID", "dev", "wifi").splitlines():
-        if line.startswith("yes:"):
-            ssid = line[4:].replace("\\:", ":")
-            return ssid, nm("-s", "-g", "802-11-wireless-security.psk", "connection", "show", ssid)
-    return "", ""
+    """(ssid, password, locked) for the Wi-Fi CouchOS is connected to.
+    locked: the network has a password that NetworkManager wouldn't hand over."""
+    for line in nm("-t", "-f", "NAME,TYPE", "connection", "show", "--active").splitlines():
+        f = fields(line)
+        if len(f) >= 2 and f[1] == "802-11-wireless":
+            name = f[0]
+            ssid = unesc(nm("-g", "802-11-wireless.ssid", "connection", "show", "id", name)) or name
+            key = nm("-g", "802-11-wireless-security.key-mgmt", "connection", "show", "id", name)
+            if not key:
+                return ssid, "", False                       # open network
+            psk = unesc(nm("-s", "-g", "802-11-wireless-security.psk", "connection", "show", "id", name))
+            if key in ("wpa-psk", "sae") and psk:
+                return ssid, psk, False
+            return ssid, "", True                            # can't read it, or a work (802.1X) network
+    return "", "", False
 
 
 def escape(v):
@@ -41,12 +62,14 @@ def details():
     try:
         with open(CFG) as fh:
             saved = json.load(fh)
-        ssid, pw, source = saved.get("ssid", ""), saved.get("password", ""), "saved"
+        ssid, pw, source, locked = saved.get("ssid", ""), saved.get("password", ""), "saved", False
     except (OSError, ValueError):
-        ssid, pw = current()
+        ssid, pw, locked = current()
         source = "connected"
     if not ssid:
-        return {"ssid": "", "password": "", "source": "none", "qr": []}
+        return {"ssid": "", "password": "", "source": "none", "locked": False, "qr": []}
+    if locked:      # never show an "open network" code for a network that has a password
+        return {"ssid": ssid, "password": "", "source": source, "locked": True, "qr": []}
     payload = f"WIFI:T:{'WPA' if pw else 'nopass'};S:{escape(ssid)};" + (f"P:{escape(pw)};" if pw else "") + ";"
     try:
         import qrcode
@@ -56,7 +79,7 @@ def details():
         matrix = [[1 if c else 0 for c in row] for row in qr.get_matrix()]
     except ImportError:
         matrix = []
-    return {"ssid": ssid, "password": pw, "source": source, "qr": matrix}
+    return {"ssid": ssid, "password": pw, "source": source, "locked": False, "qr": matrix}
 
 
 def main(argv):

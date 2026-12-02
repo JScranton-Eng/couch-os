@@ -61,8 +61,13 @@ dnf5 install -y --skip-unavailable exfatprogs ntfsprogs
 dnf5 install -y --skip-unavailable smartmontools hdparm
 # TV power control (Fire TV / Android TV over the network)
 dnf5 install -y --skip-unavailable android-tools
-# Photo frame calendar: expand repeating events
-dnf5 install -y --skip-unavailable python3-icalendar python3-recurring-ical-events
+# Photo frame calendar: expand repeating events. Fedora doesn't package
+# recurring-ical-events, so pinned, checksummed copies go in CouchOS's own folder.
+python3 -m pip --version >/dev/null 2>&1 || dnf5 install -y python3-pip
+python3 -m pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: \
+    --target /usr/lib/couch-os/python -r /ctx/calendar-requirements.txt
+rm -rf /usr/lib/couch-os/python/bin
+PYTHONPATH=/usr/lib/couch-os/python python3 -c "import recurring_ical_events, x_wr_timezone, icalendar"
 # Remote desktop help (Plasma's RDP server)
 dnf5 install -y --skip-unavailable krdp
 # Guest Wi-Fi QR code on the TV

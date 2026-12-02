@@ -1,3 +1,12 @@
+## 19
+- Photo frame calendar: repeating events (weekly practice, birthdays) now show, including skipped and moved ones.
+- Steam, the Control Center and the photo frame no longer close if a CouchOS helper restarts in the background.
+- Guest Wi-Fi: finds your network even when its saved name differs, and asks for the password instead of showing a code that wouldn't work.
+- Free up space keeps CouchOS's weather and alert records and the graphics shader cache (no more stutter after a clean-up).
+- Startup no longer waits for the TV when it's unplugged or unreachable.
+- Drive Eraser handles drives bigger than 2 TB.
+- Health alerts keep working when a sensor has no reading.
+
 ## 18
 - New Control Center tiles: Power, Controllers, Sound Output, Game Streaming, Console Settings, Health & Storage.
 - Sleep, and wake CouchOS with a controller button.

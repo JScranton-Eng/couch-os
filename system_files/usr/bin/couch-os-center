@@ -1321,6 +1321,14 @@ class Center(QWidget):
 
     def show_guest_qr(self):
         d = self.busy("Getting the Wi-Fi details...", lambda: self.json_out([GUESTWIFI, "show"], timeout=20)) or {}
+        if d.get("locked"):
+            if not self.ask(f"CouchOS couldn't read the password for {d['ssid']}. Type it once and "
+                            "it will be remembered for the QR code?", yes="Type it"):
+                return
+            self.set_guest_network(d["ssid"])
+            d = self.json_out([GUESTWIFI, "show"], timeout=20) or {}
+            if d.get("locked") or d.get("source") != "saved":
+                return
         if not d.get("ssid"):
             if self.ask("CouchOS isn't on Wi-Fi (or couldn't read the password). Type the network "
                         "guests should join?", yes="Type it"):
@@ -1339,10 +1347,10 @@ class Center(QWidget):
             self.dialog = None
             self.tiles[self.index].setFocus()
 
-    def set_guest_network(self):
+    def set_guest_network(self, ssid_hint=""):
         ssid = self.enter_text("Which Wi-Fi should guests join? A router's guest network is best.\n"
                                "Leave it empty to show the network CouchOS is connected to.",
-                               "", "Network name")
+                               ssid_hint, "Network name")
         if ssid is None:
             return
         if not ssid:

@@ -50,13 +50,16 @@ def readings():
         return {}
     out = {}
     for ln in lines:
-        if ln.startswith("CPU:"):
-            out["cpu"] = float(ln.split()[1])
-        elif ln.startswith("GPU:"):
-            out["gpu"] = float(ln.split()[1])
-        elif ln.startswith("Storage:"):
-            num, unit = ln.split()[1:3]
-            out["free_gb"] = float(num) * {"TB": 1000, "GB": 1, "MB": 0.001, "KB": 1e-6}.get(unit, 1)
+        try:            # a sensor can say "[N/A]": skip that reading, keep the rest
+            if ln.startswith("CPU:"):
+                out["cpu"] = float(ln.split()[1])
+            elif ln.startswith("GPU:"):
+                out["gpu"] = float(ln.split()[1])
+            elif ln.startswith("Storage:"):
+                num, unit = ln.split()[1:3]
+                out["free_gb"] = float(num) * {"TB": 1000, "GB": 1, "MB": 0.001, "KB": 1e-6, "B": 1e-9}[unit]
+        except (ValueError, IndexError, KeyError):
+            continue
     return out
 
 

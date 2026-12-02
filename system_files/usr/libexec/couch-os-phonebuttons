@@ -20,15 +20,17 @@ BPM = "/usr/libexec/couch-os-bpm"
 VOL = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@"
 
 # Numbered so phones list them in this order
+# GUI apps get their own scope so restarting KDE Connect (done here) never closes them
+SCOPE = "systemd-run --user --scope --collect --quiet --"
 BUTTONS = [
     ("bigpicture", "01 Big Picture", f"{BPM} show"),
-    ("center", "02 Control Center", "/usr/bin/couch-os-center"),
+    ("center", "02 Control Center", f"{SCOPE} /usr/bin/couch-os-center"),
     ("close", "03 Close game or window", f"{BPM} close"),
     ("volup", "04 Volume up", f"{VOL} 5%+"),
     ("voldown", "05 Volume down", f"{VOL} 5%-"),
     ("mute", "06 Mute / unmute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
     ("sound", "07 Sound: next output", "/usr/libexec/couch-os-sound next"),
-    ("photo", "08 Photo frame", "/usr/bin/couch-os-photoframe"),
+    ("photo", "08 Photo frame", f"{SCOPE} /usr/bin/couch-os-photoframe"),
     ("sleep", "09 Sleep", "systemctl suspend"),
     ("restart", "10 Restart", "systemctl reboot"),
     ("poweroff", "11 Shut down", "systemctl poweroff"),

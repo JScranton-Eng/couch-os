@@ -18,7 +18,12 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
+
+# Calendar libraries the image installs in its own folder (see build_files/calendar-requirements.txt)
+VENDOR = os.environ.get("COUCHOS_PYLIB", "/usr/lib/couch-os/python")
+if os.path.isdir(VENDOR):
+    sys.path.insert(0, VENDOR)
 
 CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "couch-os", "frame.json")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "couch-os", "frame-info.json")
@@ -60,10 +65,12 @@ def load(path, default):
 
 
 def save(path, data):
+    # unique temp name: the photo frame and the Control Center may refresh at the same time
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as fh:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as fh:
         json.dump(data, fh, indent=1)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def get(url, timeout=15):

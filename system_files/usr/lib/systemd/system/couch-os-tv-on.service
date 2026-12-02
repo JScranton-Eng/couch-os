@@ -5,7 +5,8 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Type=oneshot
+# runs in the background: startup never waits for the TV (up to a minute if it's unplugged)
+Type=exec
 ExecStart=/usr/libexec/couch-os-tv on
 
 [Install]

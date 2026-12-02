@@ -41,7 +41,7 @@ case "${1:-status}" in
             # USB controllers in the firmware's wake list (toggled by writing the name)
             if [[ -w $ACPI ]]; then
                 for dev in XHC XHC1 EHC1 EHC2; do
-                    grep -qE "^$dev[[:space:]].*\*disabled" "$ACPI" && echo "$dev" > "$ACPI"
+                    grep -qE "^${dev}[[:space:]].*\*disabled" "$ACPI" && echo "$dev" > "$ACPI"
                 done
             fi
         fi

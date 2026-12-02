@@ -255,9 +255,11 @@ def space_items():
                           "bytes": sum(dir_size(p) for p in stale), "paths": stale})
     cache = os.path.join(HOME, ".cache")
     if os.path.isdir(cache):
-        # leave caches the desktop holds open while it runs
+        # leave caches the desktop holds open while it runs, CouchOS's own (weather, alerts)
+        # and the graphics drivers' shader caches (clearing those makes games stutter)
         paths = [os.path.join(cache, x) for x in os.listdir(cache)
-                 if not x.startswith(("ksycoca", "plasma", "kwin", "kscreen", "fontconfig", "mesa_shader"))]
+                 if not x.startswith(("ksycoca", "plasma", "kwin", "kscreen", "fontconfig", "mesa_shader",
+                                      "nvidia", "couch-os"))]
         items.append({"key": "cache", "name": "Temporary app files (thumbnails, browser caches)",
                       "bytes": sum(dir_size(p) if os.path.isdir(p) else os.path.getsize(p) for p in paths),
                       "paths": paths})

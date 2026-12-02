@@ -67,6 +67,8 @@ def steam_game_running():
 def should_start(limit):
     if os.path.exists(os.path.join(CFG, "photoframe-off")):
         return False
+    if os.path.exists(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-locked")):
+        return False               # controller lock showing: nothing to show behind it
     idle = desktop_idle_seconds()
     if idle is None or idle < limit:
         return False
@@ -75,7 +77,6 @@ def should_start(limit):
     if screen_kept_awake() or steam_game_running() or running("couch-os-photoframe$|/usr/bin/couch-os-photoframe"):
         return False
     return True
-
 
 
 def own_scope(cmd):

@@ -1,0 +1,539 @@
+#!/usr/bin/python3
+"""CouchOS controller lock: a button-code lock screen at startup and after sleep.
+
+  couch-os-padlock daemon     user service: locks at login and before sleep, when turned on
+  couch-os-padlock set        choose a new code (asks for the current one first, if any)
+  couch-os-padlock on         turn the lock on (needs a code; runs "set" if there isn't one)
+  couch-os-padlock off        turn it off (asks for the code)
+  couch-os-padlock status     JSON {"enabled": bool, "has_code": bool}
+  couch-os-padlock lock       lock now (for testing; needs the daemon running)
+
+Code: 4-8 presses of the D-pad, A, B, X, Y, LB or RB. On a keyboard: arrows, the
+letters A B X Y, Q (LB) and E (RB); Enter = Start, Backspace = Select.
+Forgot it? Hold Select (or Backspace) for 5 seconds and type your account password.
+
+This keeps kids out; it isn't a security barrier against someone with a keyboard
+and time. Settings: Control Center -> Console Settings -> Controller lock.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QGuiApplication, QKeyEvent
+from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "couch-os")
+CFG = os.path.join(CFG_DIR, "padlock.json")
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+LOCK_NOW = os.path.join(RUN, "couch-os-padlock-now")
+LOCKED = os.path.join(RUN, "couch-os-locked")   # exists while locked (couch-os-bpm waits for it)
+BPM = "/usr/libexec/couch-os-bpm"
+KWIN_LOCK = os.environ.get("COUCHOS_KWIN_LOCK", "/usr/share/couch-os/kwin/lock.js")
+CAPTION = "CouchOS Locked"
+KWIN_NAME = "couchos-padlock"
+MIN_LEN, MAX_LEN = 4, 8
+TRIES, COOLDOWN = 5, 30          # wrong codes before a wait, and the wait in seconds
+FORGOT_HOLD = 5.0                # seconds holding Select to use the account password
+SYMBOL = {"up": "↑", "down": "↓", "left": "←", "right": "→", "A": "A", "B": "B", "X": "X", "Y": "Y",
+          "LB": "LB", "RB": "RB"}
+
+
+# ---------------------------------------------------------------- settings
+def load():
+    try:
+        with open(CFG) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(cfg):
+    os.makedirs(CFG_DIR, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=CFG_DIR, prefix=".padlock-")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(cfg, fh)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, CFG)
+
+
+def digest(code, salt):
+    return hashlib.pbkdf2_hmac("sha256", ",".join(code).encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+def set_code(cfg, code):
+    salt = secrets.token_hex(16)
+    cfg.update({"salt": salt, "hash": digest(code, salt), "length": len(code)})
+
+
+def check(cfg, code):
+    return bool(cfg.get("hash")) and hmac.compare_digest(digest(code, cfg["salt"]), cfg["hash"])
+
+
+# ---------------------------------------------------------------- controllers
+class Pads(QObject):
+    """Reads real controllers (not Steam's virtual copies) and grabs them while asked to,
+    so presses don't reach Steam or the controller shortcuts behind the lock."""
+    pressed = pyqtSignal(str)
+    released = pyqtSignal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.grab = False
+        self.devs = {}
+        try:
+            from evdev import ecodes as e
+        except ImportError:
+            self.ok = False
+            return
+        self.ok = True
+        self.keys = {e.BTN_DPAD_UP: "up", e.BTN_DPAD_DOWN: "down", e.BTN_DPAD_LEFT: "left",
+                     e.BTN_DPAD_RIGHT: "right", e.BTN_SOUTH: "A", e.BTN_EAST: "B", e.BTN_NORTH: "X",
+                     e.BTN_WEST: "Y", e.BTN_TL: "LB", e.BTN_TR: "RB", e.BTN_START: "start",
+                     e.BTN_SELECT: "select"}
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    @staticmethod
+    def virtual(path):
+        node = os.path.basename(path)
+        return "/devices/virtual/" in os.path.realpath(f"/sys/class/input/{node}/device")
+
+    def set_grab(self, on):
+        self.grab = on
+        for dev in list(self.devs.values()):
+            self.apply_grab(dev)
+
+    def apply_grab(self, dev):
+        try:
+            dev.grab() if self.grab else dev.ungrab()
+        except OSError:
+            pass
+
+    def loop(self):
+        import select
+        from evdev import InputDevice, ecodes as e, list_devices
+        last_scan, hats = 0.0, {}
+        while True:
+            if time.monotonic() - last_scan > 2:
+                last_scan = time.monotonic()
+                for path in list_devices():
+                    if path in self.devs or self.virtual(path):
+                        continue
+                    try:
+                        dev = InputDevice(path)
+                        keys = dev.capabilities().get(e.EV_KEY, [])
+                    except OSError:
+                        continue
+                    if e.BTN_SOUTH in keys and e.BTN_START in keys:
+                        self.devs[path] = dev
+                        self.apply_grab(dev)
+                    else:
+                        dev.close()
+            fds = {d.fd: p for p, d in self.devs.items()}
+            ready = select.select(list(fds), [], [], 0.5)[0] if fds else (time.sleep(1) or [])
+            for fd in ready:
+                path = fds[fd]
+                try:
+                    for ev in self.devs[path].read():
+                        if ev.type == e.EV_KEY and ev.code in self.keys and ev.value in (0, 1):
+                            (self.pressed if ev.value else self.released).emit(self.keys[ev.code])
+                        elif ev.type == e.EV_ABS and ev.code in (e.ABS_HAT0X, e.ABS_HAT0Y):
+                            if ev.value and hats.get((path, ev.code)) != ev.value:
+                                horiz = ev.code == e.ABS_HAT0X
+                                self.pressed.emit(("right" if ev.value > 0 else "left") if horiz
+                                                  else ("down" if ev.value > 0 else "up"))
+                            hats[(path, ev.code)] = ev.value
+                except OSError:
+                    dev = self.devs.pop(path, None)
+                    if dev:
+                        try:
+                            dev.close()
+                        except OSError:
+                            pass
+
+
+# ---------------------------------------------------------------- screen
+class CodeScreen(QWidget):
+    """Full-screen code entry. mode: unlock | verify | new"""
+    done = pyqtSignal(bool)
+
+    def __init__(self, pads):
+        super().__init__()
+        self.pads = pads
+        self.setWindowTitle(CAPTION)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        self.setStyleSheet("background:#0b0c12; color:#e9ebf5;")
+        lay = QVBoxLayout(self)
+        lay.addStretch(3)
+        self.title = QLabel()
+        self.dots = QLabel()
+        self.hint = QLabel()
+        self.status = QLabel()
+        for w, size, weight in ((self.title, 40, 600), (self.dots, 54, 600), (self.hint, 20, 400),
+                                (self.status, 22, 500)):
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            w.setWordWrap(True)
+            w.setStyleSheet(f"font-size:{size}px; font-weight:{weight}; background:transparent;")
+            lay.addWidget(w)
+            lay.addSpacing(18)
+        self.status.setStyleSheet(self.status.styleSheet() + "color:#ff7a90;")
+        lay.addStretch(4)
+        self.foot = QLabel("Forgot the code? Hold Select for 5 seconds.")
+        self.foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.foot.setStyleSheet("font-size:15px; color:#6e748a; background:transparent;")
+        lay.addWidget(self.foot)
+        pads.pressed.connect(self.on_press)
+        pads.released.connect(self.on_release)
+        self.entry, self.mode, self.first, self.fails, self.wait_until = [], None, None, 0, 0.0
+        self.select_since = None
+        self.hold = QTimer(self, interval=200)
+        self.hold.timeout.connect(self.check_hold)
+        self.cool = QTimer(self, interval=1000)
+        self.cool.timeout.connect(self.refresh)
+        self.kwin_loaded = False
+
+    # -- showing
+    def open(self, mode):
+        self.mode, self.entry, self.first = mode, [], None
+        self.status.setText("")
+        self.refresh()
+        self.pads.set_grab(True)
+        self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
+        QTimer.singleShot(300, self.keep_above)
+
+    def close_screen(self, ok):
+        self.hold.stop()
+        self.cool.stop()
+        self.pads.set_grab(False)
+        self.kwin_unload()
+        self.hide()
+        self.done.emit(ok)
+
+    def closeEvent(self, ev):
+        """Nothing closes the lock screen (window shortcuts, the phone's close button);
+        closing a set/verify screen counts as cancel."""
+        ev.ignore()
+        if self.mode != "unlock" and self.isVisible():
+            self.close_screen(False)
+
+    def keep_above(self):
+        """KWin script: keep this window on top and take focus back from anything else."""
+        self.kwin_unload()
+        try:
+            src = open(KWIN_LOCK, encoding="utf-8").read().replace("%CAPTION%", CAPTION)
+        except OSError:
+            return
+        fd, path = tempfile.mkstemp(prefix="couchos-lock-", suffix=".js")
+        with os.fdopen(fd, "w") as fh:
+            fh.write(src)
+        r = gdbus("--dest", "org.kde.KWin", "--object-path", "/Scripting", "--method",
+                  "org.kde.kwin.Scripting.loadScript", path, KWIN_NAME)
+        m = re.search(r"(-?\d+)", r.stdout if r else "")
+        if m and int(m.group(1)) >= 0:
+            gdbus("--dest", "org.kde.KWin", "--object-path", f"/Scripting/Script{m.group(1)}",
+                  "--method", "org.kde.kwin.Script.run")
+            self.kwin_loaded = True
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+    def kwin_unload(self):
+        if self.kwin_loaded:
+            gdbus("--dest", "org.kde.KWin", "--object-path", "/Scripting", "--method",
+                  "org.kde.kwin.Scripting.unloadScript", KWIN_NAME)
+            self.kwin_loaded = False
+
+    # -- text
+    def refresh(self):
+        cfg = load()
+        n = cfg.get("length", MAX_LEN)
+        if self.mode == "new":
+            self.title.setText("Choose a controller code" if self.first is None else "Enter it again")
+            self.hint.setText(f"{MIN_LEN}-{MAX_LEN} presses of the D-pad, A, B, X, Y, LB or RB, "
+                              "then press Start.  Select deletes.")
+            self.dots.setText("  ".join(SYMBOL[b] for b in self.entry) or " ")
+            self.foot.setText("Press B with nothing entered to cancel." if not self.entry else "")
+        else:
+            self.title.setText("CouchOS is locked" if self.mode == "unlock" else "Enter the controller code")
+            self.dots.setText("  ".join("●" if i < len(self.entry) else "○" for i in range(n)))
+            self.hint.setText("Enter the code with the D-pad and buttons.")
+            self.foot.setText("Forgot the code? Hold Select for 5 seconds." if self.mode == "unlock"
+                              else "Press Start with nothing entered to cancel.")
+        left = int(self.wait_until - time.monotonic())
+        if left > 0:
+            self.status.setText(f"Too many tries. Wait {left} s.")
+            self.cool.start()
+        elif self.cool.isActive():
+            self.cool.stop()
+            self.status.setText("")
+
+    # -- input
+    def keyPressEvent(self, ev: QKeyEvent):
+        k = ev.key()
+        if ev.isAutoRepeat():      # a held key counts once (holding Backspace = holding Select)
+            return
+        m = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "left", Qt.Key.Key_Right: "right",
+             Qt.Key.Key_A: "A", Qt.Key.Key_B: "B", Qt.Key.Key_X: "X", Qt.Key.Key_Y: "Y", Qt.Key.Key_Q: "LB",
+             Qt.Key.Key_E: "RB", Qt.Key.Key_Return: "start", Qt.Key.Key_Enter: "start",
+             Qt.Key.Key_Backspace: "select", Qt.Key.Key_Escape: "B"}
+        if k in m:
+            self.on_press(m[k])
+
+    def keyReleaseEvent(self, ev: QKeyEvent):
+        if ev.key() == Qt.Key.Key_Backspace and not ev.isAutoRepeat():
+            self.on_release("select")
+
+    def on_release(self, button):
+        if button == "select":
+            self.select_since = None
+            self.hold.stop()
+
+    def on_press(self, button):
+        if not self.isVisible():
+            return
+        if time.monotonic() < self.wait_until:
+            return
+        if button == "select":
+            if self.entry:
+                self.entry.pop()
+                self.refresh()
+            elif self.mode == "unlock":
+                self.select_since = time.monotonic()
+                self.hold.start()
+            return
+        if button == "start":
+            if self.mode == "new":
+                self.finish_new()
+            elif not self.entry and self.mode == "verify":
+                self.close_screen(False)
+            return
+        if button == "B" and self.mode == "new" and not self.entry:
+            self.close_screen(False)
+            return
+        if len(self.entry) >= MAX_LEN:
+            return
+        self.entry.append(button)
+        self.status.setText("")
+        if self.mode != "new" and len(self.entry) >= load().get("length", MAX_LEN):
+            self.try_code()
+        else:
+            self.refresh()
+
+    def try_code(self):
+        cfg = load()
+        if check(cfg, self.entry):
+            self.fails = 0
+            self.close_screen(True)
+            return
+        self.fails += 1
+        self.entry = []
+        if self.fails >= TRIES:
+            self.fails = 0
+            self.wait_until = time.monotonic() + COOLDOWN
+        else:
+            self.status.setText("Wrong code. Try again.")
+        self.refresh()
+
+    def finish_new(self):
+        if len(self.entry) < MIN_LEN:
+            self.status.setText(f"Use at least {MIN_LEN} presses.")
+            return
+        if self.first is None:
+            self.first, self.entry = list(self.entry), []
+            self.status.setText("")
+        elif self.entry == self.first:
+            cfg = load()
+            set_code(cfg, self.entry)
+            save(cfg)
+            self.close_screen(True)
+            return
+        else:
+            self.first, self.entry = None, []
+            self.status.setText("Those didn't match. Start again.")
+        self.refresh()
+
+    def check_hold(self):
+        if self.select_since and time.monotonic() - self.select_since >= FORGOT_HOLD:
+            self.select_since = None
+            self.hold.stop()
+            self.use_password()
+
+    def use_password(self):
+        """Account password instead: the password box has to be on top, so step aside for it."""
+        self.pads.set_grab(False)
+        self.kwin_unload()
+        self.hide()
+        ok = subprocess.run(["pkexec", "/usr/bin/true"], capture_output=True).returncode == 0
+        if ok:
+            self.close_screen(True)
+            notify("Unlocked with your password",
+                   "Change the controller code in Control Center → Console Settings.")
+        else:
+            self.open(self.mode)
+
+
+def gdbus(*args):
+    try:
+        return subprocess.run(["gdbus", "call", "--session", *args], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def notify(title, body):
+    try:
+        subprocess.Popen(["notify-send", "-a", "CouchOS", "-i", "changes-allow", title, body],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def bpm(cmd):
+    if shutil.which(BPM) or os.path.exists(BPM):
+        try:
+            return subprocess.run([BPM, cmd], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return False
+
+
+def marker(on):
+    try:
+        if on:
+            open(LOCKED, "w").close()
+        elif os.path.exists(LOCKED):
+            os.remove(LOCKED)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------- daemon
+class Daemon(QObject):
+    sleep_signal = pyqtSignal()
+
+    def __init__(self, screen):
+        super().__init__()
+        self.screen = screen
+        self.locked = False
+        self.restore_bpm = False
+        screen.done.connect(self.unlocked)
+        self.sleep_signal.connect(self.lock)
+        threading.Thread(target=self.watch_sleep, daemon=True).start()
+        self.poll = QTimer(self, interval=1000)
+        self.poll.timeout.connect(self.check_lock_now)
+        self.poll.start()
+
+    def lock(self):
+        if self.locked or not load().get("enabled") or not load().get("hash"):
+            return
+        self.locked = True
+        marker(True)
+        self.restore_bpm = bpm("exists")
+        if self.restore_bpm:
+            bpm("hide")          # minimised Big Picture ignores what kids press
+        self.screen.open("unlock")
+
+    def unlocked(self, ok):
+        if not self.locked:
+            return
+        if not ok:               # the lock screen never closes without the code
+            self.screen.open("unlock")
+            return
+        self.locked = False
+        marker(False)
+        if self.restore_bpm:
+            bpm("show")
+
+    def check_lock_now(self):
+        if os.path.exists(LOCK_NOW):
+            try:
+                os.remove(LOCK_NOW)
+            except OSError:
+                pass
+            self.lock()
+
+    def watch_sleep(self):
+        """Lock as the PC goes to sleep, so it wakes up locked."""
+        while True:
+            try:
+                p = subprocess.Popen(["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1",
+                                      "--object-path", "/org/freedesktop/login1"],
+                                     stdout=subprocess.PIPE, text=True)
+                for line in p.stdout:
+                    if "PrepareForSleep" in line and "true" in line:
+                        self.sleep_signal.emit()
+            except OSError:
+                pass
+            time.sleep(10)
+
+
+# ---------------------------------------------------------------- one-off screens
+def run_screen(mode):
+    """Show a code screen once (verify / new); returns True on success."""
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setFont(QFont(app.font().family(), 14))
+    pads = Pads()
+    screen = CodeScreen(pads)
+    result = {}
+    screen.done.connect(lambda ok: (result.setdefault("ok", ok), app.quit()))
+    screen.open(mode)
+    app.exec()
+    return result.get("ok", False)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    cfg = load()
+    if cmd == "status":
+        print(json.dumps({"enabled": bool(cfg.get("enabled") and cfg.get("hash")), "has_code": bool(cfg.get("hash"))}))
+        return 0
+    if cmd == "lock":
+        open(LOCK_NOW, "w").close()
+        return 0
+    if cmd == "set":
+        if cfg.get("hash") and not run_screen("verify"):
+            return 1
+        if not run_screen("new"):
+            return 1
+        cfg = load()
+        cfg["enabled"] = True
+        save(cfg)
+        return 0
+    if cmd == "on":
+        if not cfg.get("hash"):
+            return main([argv[0], "set"])
+        cfg["enabled"] = True
+        save(cfg)
+        return 0
+    if cmd == "off":
+        if cfg.get("hash") and not run_screen("verify"):
+            return 1
+        cfg["enabled"] = False
+        save(cfg)
+        return 0
+    if cmd == "daemon":
+        app = QApplication(argv)
+        app.setQuitOnLastWindowClosed(False)
+        QGuiApplication.setDesktopFileName("couch-os-padlock")
+        marker(False)                          # a stale one from a crash; lock() sets it again
+        screen = CodeScreen(Pads())
+        daemon = Daemon(screen)
+        QTimer.singleShot(0, daemon.lock)      # login counts as startup
+        return app.exec()
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

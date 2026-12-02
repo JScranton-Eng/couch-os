@@ -115,9 +115,19 @@ def press_keys(sequence):
         ui.close()
 
 
+LOCKED = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-locked")
+
+
 def open_library():
     """Big Picture has no 'start in Library' option on desktops, so navigate
     the way you would: Esc opens the main menu, Library is right below Home."""
+    # The keys below would land on the controller lock screen: wait until it's unlocked
+    waited = 0
+    while os.path.exists(LOCKED) and waited < 900:
+        time.sleep(2)
+        waited += 2
+    if os.path.exists(LOCKED):
+        return
     if bpm_exists() is not True or not run_kwin("show"):
         steam_url("steam://open/games")
         return

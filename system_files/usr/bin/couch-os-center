@@ -52,6 +52,7 @@ RELEASE = "/usr/share/couch-os/release"
 WHATS_NEW = "/usr/share/couch-os/whats-new"
 KRDP_UNIT = "app-org.kde.krdpserver.service"
 GUESTWIFI = "/usr/libexec/couch-os-guestwifi"
+PADLOCK = "/usr/libexec/couch-os-padlock"
 DRIVES_CACHE = "/var/lib/couch-os/drives.json"
 SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
@@ -1233,6 +1234,10 @@ class Center(QWidget):
                       + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
                       f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}",
                       f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
+            lock = self.json_out([PADLOCK, "status"]) or {}
+            items.append(f"Controller lock at startup and wake:  {'On' if lock.get('enabled') else 'Off'}")
+            if lock.get("has_code"):
+                items.append("Change the controller code")
             c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
             if c is None:
                 return
@@ -1251,6 +1256,10 @@ class Center(QWidget):
                 self.frame_calendar(fi)
             elif c == 7:
                 toggle_flag("steam-watchdog-off")
+            elif c == 8:
+                self.padlock("off" if lock.get("enabled") else "on", lock)
+            elif c == 9:
+                self.padlock("set", lock)
             elif c == 4:
                 opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
                 k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow "
@@ -1262,6 +1271,21 @@ class Center(QWidget):
                     os.makedirs(CFG, exist_ok=True)
                     with open(os.path.join(CFG, "photoframe-minutes"), "w") as fh:
                         fh.write(opts[k].split()[1] + "\n")
+
+    def padlock(self, action, lock):
+        """Controller lock: turning it off or changing the code needs the current code."""
+        if action == "on" and not lock.get("has_code") and not self.ask(
+                "The controller lock asks for a button code when CouchOS starts and when it wakes "
+                "from sleep. Handy when the kids are around.\n\nChoose the code on the next "
+                "screen: 4 to 8 presses of the D-pad, A, B, X, Y, LB or RB.\nForgot it later? "
+                "Hold Select for 5 seconds and type your account password.", yes="Choose a code"):
+            return
+        text = {"on": "Turning the controller lock on...", "off": "Enter the code on the TV to turn it off...",
+                "set": "Follow the screen on the TV..."}[action]
+        r = self.busy(text, lambda: subprocess.run([PADLOCK, action], capture_output=True, timeout=600))
+        if r is not None and r.returncode == 0:
+            self.tell({"on": "Controller lock on. It locks when CouchOS starts and when it wakes from sleep.",
+                       "off": "Controller lock off.", "set": "New controller code saved."}[action])
 
     def frame_weather(self, fi):
         opts = ["Set the town"] + (["Use °C" if fi.get("units", "F") == "F" else "Use °F", "Turn weather off"]

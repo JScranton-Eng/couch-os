@@ -1,0 +1,13 @@
+[Unit]
+Description=CouchOS controller lock (button code at startup and after sleep, when turned on)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-padlock daemon
+# if it ever stops, it starts again (and locks again if the lock is on)
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

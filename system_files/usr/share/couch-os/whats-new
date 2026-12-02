@@ -1,4 +1,5 @@
 ## 19
+- Controller lock: a button code at startup and after sleep, for when the kids are around (Console Settings → Controller lock).
 - Photo frame calendar: repeating events (weekly practice, birthdays) now show, including skipped and moved ones.
 - Steam, the Control Center and the photo frame no longer close if a CouchOS helper restarts in the background.
 - Guest Wi-Fi: finds your network even when its saved name differs, and asks for the password instead of showing a code that wouldn't work.

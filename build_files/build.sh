@@ -36,6 +36,7 @@ chmod 0755 \
     /usr/libexec/couch-os-steamwatch \
     /usr/libexec/couch-os-healthwatch \
     /usr/libexec/couch-os-guestwifi \
+    /usr/libexec/couch-os-padlock \
     /usr/lib/systemd/system-sleep/couch-os-tv
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
@@ -199,7 +200,8 @@ systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.s
 systemctl --global enable couch-os-padshortcut.service
 # Family photo slideshow when the TV is idle
 systemctl --global enable couch-os-photoframe-idle.service couch-os-padbattery.service \
-    couch-os-steamwatch.service couch-os-healthwatch.service couch-os-autoclean.timer
+    couch-os-steamwatch.service couch-os-healthwatch.service couch-os-autoclean.timer \
+    couch-os-padlock.service
 # Remote access (Tailscale ships with Bazzite but is off by default). It stays
 # idle until you sign in with "couch-os remote setup" or the Remote Access tile.
 systemctl enable tailscaled.service

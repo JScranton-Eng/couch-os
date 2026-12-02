@@ -33,6 +33,9 @@ chmod 0755 \
     /usr/libexec/couch-os-tv \
     /usr/libexec/couch-os-frameinfo \
     /usr/libexec/couch-os-padbattery \
+    /usr/libexec/couch-os-steamwatch \
+    /usr/libexec/couch-os-healthwatch \
+    /usr/libexec/couch-os-guestwifi \
     /usr/lib/systemd/system-sleep/couch-os-tv
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
@@ -62,6 +65,8 @@ dnf5 install -y --skip-unavailable android-tools
 dnf5 install -y --skip-unavailable python3-icalendar python3-recurring-ical-events
 # Remote desktop help (Plasma's RDP server)
 dnf5 install -y --skip-unavailable krdp
+# Guest Wi-Fi QR code on the TV
+dnf5 install -y --skip-unavailable python3-qrcode
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
@@ -181,12 +186,15 @@ systemctl enable couch-os-driver-guard.path
 systemctl enable couch-os-wake.service
 # TV on at boot/wake and optionally off at shut down (only once set up in Power -> TV)
 systemctl enable couch-os-tv-on.service couch-os-tv-off.service
+# Daily drive health check (for alerts) and monthly system clean-up
+systemctl enable couch-os-drivecheck.timer couch-os-autoclean-system.timer
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.service couch-os-phonebuttons.path
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop
 systemctl --global enable couch-os-padshortcut.service
 # Family photo slideshow when the TV is idle
-systemctl --global enable couch-os-photoframe-idle.service couch-os-padbattery.service
+systemctl --global enable couch-os-photoframe-idle.service couch-os-padbattery.service \
+    couch-os-steamwatch.service couch-os-healthwatch.service couch-os-autoclean.timer
 # Remote access (Tailscale ships with Bazzite but is off by default). It stays
 # idle until you sign in with "couch-os remote setup" or the Remote Access tile.
 systemctl enable tailscaled.service

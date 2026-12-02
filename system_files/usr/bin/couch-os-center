@@ -23,8 +23,8 @@ import threading
 import time
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPixmap
+from PyQt6.QtCore import QObject, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                              QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -48,6 +48,8 @@ PADBATTERY = "/usr/libexec/couch-os-padbattery"
 RELEASE = "/usr/share/couch-os/release"
 WHATS_NEW = "/usr/share/couch-os/whats-new"
 KRDP_UNIT = "app-org.kde.krdpserver.service"
+GUESTWIFI = "/usr/libexec/couch-os-guestwifi"
+DRIVES_CACHE = "/var/lib/couch-os/drives.json"
 SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
@@ -300,6 +302,59 @@ class Busy(QDialog):
         pass   # Esc must not close it early
 
 
+class QRDialog(QDialog):
+    """Guest Wi-Fi: a big QR code to scan, plus the name and password."""
+
+    def __init__(self, parent, matrix, ssid, password):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.matrix = matrix
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(px(36), px(32), px(36), px(32))
+        lay.setSpacing(px(36))
+        self.code = QLabel()
+        self.code.setFixedSize(px(300), px(300))
+        self.code.setPixmap(self.render_qr(px(300)))
+        lay.addWidget(self.code)
+        side = QVBoxLayout()
+        side.setSpacing(px(10))
+        for text, size, mono in (("Guest Wi-Fi", 28, False), ("Point a phone's camera at the code to join.", 16, False),
+                                 ("", 8, False), ("Network", 14, False), (ssid, 22, True),
+                                 ("Password", 14, False), (password or "(none)", 22, True)):
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            lbl.setStyleSheet(f"font-size:{px(size)}px;" + ("font-weight:600;" if size >= 22 else "color:#9aa0b8;" if size <= 16 else ""))
+            lbl.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            side.addWidget(lbl)
+        side.addStretch()
+        self.ok = QPushButton("Done")
+        self.ok.clicked.connect(self.accept)
+        side.addWidget(self.ok, alignment=Qt.AlignmentFlag.AlignRight)
+        lay.addLayout(side)
+        self.ok.setFocus()
+
+    def render_qr(self, size):
+        pix = QPixmap(size, size)
+        pix.fill(QColor("white"))
+        n = len(self.matrix)
+        if n:
+            cell = size / n
+            p = QPainter(pix)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("black"))
+            for y, row in enumerate(self.matrix):
+                for x, on in enumerate(row):
+                    if on:
+                        p.drawRect(QRectF(x * cell, y * cell, cell + 0.6, cell + 0.6))
+            p.end()
+        return pix
+
+    def handle(self, action):
+        if action in ("select", "back"):
+            self.accept()
+
+
 class TextEntry(QDialog):
     """Typed answer: keyboard, the Steam keyboard (Steam + X) or a phone via KDE Connect."""
 
@@ -480,7 +535,7 @@ class Center(QWidget):
             ("bigpicture", "tv", "Big Picture", self.do_bigpicture),
             ("update", "update", "Update CouchOS", lambda: run([ACTION, "update"])),
             ("power", "shutdown", "Power", self.do_power),
-            ("wifi", "wifi", "Wi-Fi", lambda: run([ACTION, "wifi"])),
+            ("wifi", "wifi", "Wi-Fi", self.do_wifi),
             ("controllers", "gamepad", "Controllers", self.do_controllers),
             ("sound", "speaker", "Sound Output", self.do_sound),
             ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
@@ -830,6 +885,8 @@ class Center(QWidget):
             return
 
         def work():
+            hold = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-steam-hold")
+            open(hold, "w").close()      # the Big Picture watchdog waits while Steam is closed on purpose
             if steam_up:
                 steam = shutil.which("bazzite-steam") or "steam"
                 subprocess.run([steam, "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -840,6 +897,10 @@ class Center(QWidget):
             r = subprocess.run([GAMEBOOST, "set", appid, key], capture_output=True, text=True)
             if steam_up:
                 run([BPM, "show"])
+            try:
+                os.remove(hold)
+            except OSError:
+                pass
             msg = (f"{presets[c][1]} is set for {name}." if r.returncode == 0
                    else f"Couldn't change {name}: {(r.stderr or r.stdout).strip()}")
             self.boost_done.emit(msg)
@@ -1093,9 +1154,11 @@ class Center(QWidget):
                      f"Control Center at startup:  {'Off' if center_off else 'On'}",
                      f"Photo frame when idle:  {'Off' if frame_off else f'On, after {mins} min'}"]
             fi = (self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {})
+            watch_on = not os.path.exists(os.path.join(CFG, "steam-watchdog-off"))
             items += [f"Photo frame weather:  {fi.get('city') or 'off'}"
                       + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
-                      f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}"]
+                      f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}",
+                      f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
             c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
             if c is None:
                 return
@@ -1112,6 +1175,8 @@ class Center(QWidget):
                 self.frame_weather(fi)
             elif c == 6:
                 self.frame_calendar(fi)
+            elif c == 7:
+                toggle_flag("steam-watchdog-off")
             elif c == 4:
                 opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
                 k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow "
@@ -1163,6 +1228,55 @@ class Center(QWidget):
                           ((r.stderr.strip() if r is not None else "") or "Couldn't read that calendar."))
         elif k == 1:
             subprocess.run([FRAMEINFO, "clear-calendar"], capture_output=True, timeout=60)
+
+    # ---- Wi-Fi and guest QR code
+    def do_wifi(self):
+        c = self.pick("Wi-Fi", ["Show guest Wi-Fi QR code", "Choose the network guests see",
+                                "Wi-Fi settings"],
+                      "The QR code lets guests join your Wi-Fi by pointing their phone's camera at the TV.",
+                      width=640)
+        if c == 0:
+            self.show_guest_qr()
+        elif c == 1:
+            self.set_guest_network()
+        elif c == 2:
+            run([ACTION, "wifi"])
+
+    def show_guest_qr(self):
+        d = self.busy("Getting the Wi-Fi details...", lambda: self.json_out([GUESTWIFI, "show"], timeout=20)) or {}
+        if not d.get("ssid"):
+            if self.ask("CouchOS isn't on Wi-Fi (or couldn't read the password). Type the network "
+                        "guests should join?", yes="Type it"):
+                self.set_guest_network()
+                d = self.json_out([GUESTWIFI, "show"], timeout=20) or {}
+            if not d.get("ssid"):
+                return
+        if not d.get("qr"):
+            self.tell(f"Network: {d['ssid']}\nPassword: {d.get('password') or '(none)'}\n\n"
+                      "(The QR code part is missing from this build.)")
+            return
+        self.dialog = QRDialog(self, d["qr"], d["ssid"], d.get("password", ""))
+        try:
+            self.dialog.exec()
+        finally:
+            self.dialog = None
+            self.tiles[self.index].setFocus()
+
+    def set_guest_network(self):
+        ssid = self.enter_text("Which Wi-Fi should guests join? A router's guest network is best.\n"
+                               "Leave it empty to show the network CouchOS is connected to.",
+                               "", "Network name")
+        if ssid is None:
+            return
+        if not ssid:
+            subprocess.run([GUESTWIFI, "clear"], capture_output=True)
+            return
+        pw = self.enter_text(f"Password for {ssid} (leave empty for an open network).", "", "Password")
+        if pw is None:
+            return
+        subprocess.run([GUESTWIFI, "set", ssid, pw], capture_output=True)
+        self.tell(f"Guests will see {ssid}. To go back to the network CouchOS is on, choose this again "
+                  "and leave the name empty.")
 
     # ---- remote access
     def do_remote(self):
@@ -1311,9 +1425,20 @@ class Center(QWidget):
 
     # ---- health & storage
     def do_health(self):
-        items = ["System health", "Drive health", "Free up space", "Create a support report"]
+        alerts_on = not os.path.exists(os.path.join(CFG, "health-alerts-off"))
+        clean_on = not os.path.exists(os.path.join(CFG, "autoclean-off"))
+        items = ["System health", "Drive health", "Free up space", "Create a support report",
+                 f"Health alerts on screen:  {'On' if alerts_on else 'Off'}",
+                 f"Monthly auto clean-up:  {'On' if clean_on else 'Off'}"]
         c = self.pick("Health & Storage", items, "Temperatures, drive condition, clean-up, and a "
-                      "report you can send when something isn't working.", width=760)
+                      "report you can send when something isn't working. Alerts warn about heat, "
+                      "low storage and failing drives.", width=760)
+        if c == 4:
+            toggle_flag("health-alerts-off")
+            return
+        if c == 5:
+            toggle_flag("autoclean-off")
+            return
         if c == 0:
             h = self.busy("Checking...", lambda: self.json_out([HEALTH, "system"], timeout=30)) or {}
             text = "\n".join(h.get("lines") or ["Couldn't read the sensors."])
@@ -1335,23 +1460,41 @@ class Center(QWidget):
                       "and tokens are left out.")
             run(["dolphin", "--select", path])
 
-    def drive_health(self):
-        ok, out_, err = self.admin_sync("Reading drive health (asks for your password)...", "drive-health")
-        if not ok:
-            if err:
-                self.tell(f"Couldn't read the drives: {err}")
+    def drive_health(self, fresh=False):
+        cache = None if fresh else self.json_from_file(DRIVES_CACHE)
+        if cache and cache.get("drives"):
+            drives = cache["drives"]
+            when = time.strftime("%b %-d, %-I:%M %p", time.localtime(cache.get("checked", 0)))
+        else:
+            ok, out_, err = self.admin_sync("Reading drive health (asks for your password)...", "drive-health")
+            if not ok:
+                if err:
+                    self.tell(f"Couldn't read the drives: {err}")
+                return
+            try:
+                drives = json.loads(out_)
+            except ValueError:
+                self.tell("Couldn't read the drives.")
+                return
+            when = "just now"
+        items = [f"{d['name']}, {d['size']}:  {d['verdict']}" + ("  (CouchOS drive)" if d["system"] else "")
+                 for d in drives] + ["Check again now (asks for your password)"]
+        c = self.pick("Drive health", items, f"Checked {when}. Pick a drive for details.", width=900)
+        if c == len(drives):
+            self.drive_health(fresh=True)
             return
-        try:
-            drives = json.loads(out_)
-        except ValueError:
-            self.tell("Couldn't read the drives.")
-            return
-        c = self.pick("Drive health", [f"{d['name']}, {d['size']}:  {d['verdict']}"
-                                       + ("  (CouchOS drive)" if d["system"] else "") for d in drives],
-                      "Pick a drive for details.", width=900)
         if c is None:
             return
-        d = drives[c]
+        self.drive_detail(drives[c])
+
+    def json_from_file(self, path):
+        try:
+            with open(path) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return None
+
+    def drive_detail(self, d):
         text = f"{d['name']}, {d['size']}\n{d['verdict']}\n\n" + "\n".join(d["lines"])
         if d.get("fix_size"):
             if self.ask(text + "\n\nRestore its full size now? Do this only on a drive you're about "

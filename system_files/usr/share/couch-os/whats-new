@@ -11,6 +11,9 @@
 - Photo frame can show today's weather and your next family events.
 - Remote desktop help from your PC over Tailscale (Remote Access).
 - BIOS advice now matches this PC's hardware.
+- Big Picture reopens by itself if Steam crashes or closes.
+- On-screen alerts for heat, low storage and failing drives; a monthly automatic clean-up.
+- Guest Wi-Fi QR code on the TV (Wi-Fi tile).
 ## 17
 - Control Center fits 1920×1080 at 150%, BIOS Settings page, Raspberry Pi Imager.
 ## 16

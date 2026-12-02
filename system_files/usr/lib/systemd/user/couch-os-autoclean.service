@@ -1,0 +1,9 @@
+[Unit]
+Description=CouchOS: monthly clean-up (shader caches of uninstalled games, thumbnails)
+ConditionPathExists=!%h/.config/couch-os/autoclean-off
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/libexec/couch-os-health clean --auto

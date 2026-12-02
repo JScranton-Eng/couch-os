@@ -1,0 +1,8 @@
+[Unit]
+Description=CouchOS: daily drive health check
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/libexec/couch-os-health drives-save

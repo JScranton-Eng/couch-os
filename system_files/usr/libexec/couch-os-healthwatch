@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""CouchOS health alerts (user service).
+
+Shows an on-screen warning when:
+  - the CPU or GPU stays very hot for 3 minutes   (at most every 6 hours)
+  - free space drops below 20 GB                  (at most once a day)
+  - a drive's daily health check says it's failing or worn out (once a day)
+Turn off: Control Center -> Health & Storage -> Health alerts.
+"""
+import json
+import os
+import subprocess
+import time
+
+CFG = os.path.join(os.path.expanduser("~"), ".config", "couch-os")
+STATE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "couch-os", "alerts.json")
+HEALTH = os.environ.get("COUCHOS_HEALTH", "/usr/libexec/couch-os-health")
+DRIVES = os.environ.get("COUCHOS_DRIVES_CACHE", "/var/lib/couch-os/drives.json")
+CPU_HOT, GPU_HOT, HOT_MINUTES, LOW_GB = 90, 90, 3, 20
+REPEAT = {"hot": 6 * 3600, "space": 86400, "drive": 86400}
+
+
+def load(path, default):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as fh:
+        json.dump(state, fh)
+
+
+def notify(title, body):
+    try:
+        subprocess.run(["notify-send", "-a", "CouchOS", "-u", "critical", "-i", "dialog-warning",
+                        title, body], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def readings():
+    try:
+        r = subprocess.run([HEALTH, "system"], capture_output=True, text=True, timeout=30)
+        lines = json.loads(r.stdout or "{}").get("lines", [])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    out = {}
+    for ln in lines:
+        if ln.startswith("CPU:"):
+            out["cpu"] = float(ln.split()[1])
+        elif ln.startswith("GPU:"):
+            out["gpu"] = float(ln.split()[1])
+        elif ln.startswith("Storage:"):
+            num, unit = ln.split()[1:3]
+            out["free_gb"] = float(num) * {"TB": 1000, "GB": 1, "MB": 0.001, "KB": 1e-6}.get(unit, 1)
+    return out
+
+
+def alert(state, key, title, body, now):
+    if now - state.get(key, 0) >= REPEAT[key.split(":")[0]]:
+        notify(title, body)
+        state[key] = now
+        save_state(state)
+
+
+def check(state, hot_streak, now):
+    if os.path.exists(os.path.join(CFG, "health-alerts-off")):
+        return 0
+    r = readings()
+    hot = [f"{name} {r[k]:.0f} °C" for k, name, limit in (("cpu", "CPU", CPU_HOT), ("gpu", "GPU", GPU_HOT))
+           if r.get(k, 0) >= limit]
+    hot_streak = hot_streak + 1 if hot else 0
+    if hot_streak >= HOT_MINUTES:
+        alert(state, "hot", "CouchOS is running very hot", ", ".join(hot) + ". Check the vents aren't "
+              "blocked and the fans are spinning; dust filters may need cleaning.", now)
+    if r.get("free_gb") is not None and r["free_gb"] < LOW_GB:
+        alert(state, "space", "Storage almost full", f"Only {r['free_gb']:.0f} GB left. Health & Storage "
+              "→ Free up space, or uninstall a game you've finished.", now)
+    for d in (load(DRIVES, {}).get("drives") or []):
+        if d.get("verdict", "").startswith(("Failing", "Worn")):
+            alert(state, "drive:" + d["path"], f"Drive problem: {d['name']}",
+                  d["verdict"] + ". Details in Health & Storage.", now)
+    return hot_streak
+
+
+def main():
+    state, streak = load(STATE, {}), 0
+    while True:
+        streak = check(state, streak, time.time())
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()

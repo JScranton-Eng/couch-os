@@ -1,0 +1,12 @@
+[Unit]
+Description=CouchOS: reopen Big Picture if Steam closes in console mode
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-steamwatch
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

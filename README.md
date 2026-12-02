@@ -143,6 +143,9 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Controller batteries | Shown at the top of Control Center → **Controllers**; an on-screen warning appears when a pad drops to 15% (again only after it's charged) |
 | Photo frame weather and calendar | Control Center → **Console Settings** → Photo frame weather (type your town, e.g. Boston, MA; °F or °C) and Photo frame calendar (paste a calendar's private iCal link, e.g. Google Calendar → Settings → your calendar → Secret address in iCal format). Weather from Open-Meteo, no account |
 | Remote desktop help | Control Center → **Remote Access** → Remote desktop from your PC: turn on the RDP server and add a remote desktop user, then on your PC use Remote Desktop Connection to CouchOS's Tailscale address. Only Tailscale addresses can connect |
+| Big Picture watchdog | In console mode, if Steam crashes or closes, Big Picture reopens by itself (after 3 crashes in 10 minutes it stops and asks for a support report). Off: Console Settings → Reopen Big Picture if Steam closes |
+| Health alerts and monthly clean-up | On-screen warnings for CPU/GPU heat (3 minutes at 90 °C), less than 20 GB free, or a failing drive (checked daily). Once a month CouchOS clears shader caches of uninstalled games, thumbnails, unused app parts and old logs (Trash is never emptied). Both switch off in Health & Storage |
+| Guest Wi-Fi | Control Center → **Wi-Fi** → Show guest Wi-Fi QR code: guests point their phone camera at the TV to join. Choose the network guests see (e.g. your router's guest network) on the same page |
 | What's new | After an update, a notification says so; the Control Center shows the changes the next time you open it. Any time: **Help & What's New** |
 | Pair a controller | Control Center → **Controllers** → Pair a new controller, then follow the on-screen pairing-mode steps. Paired pads can be reconnected or forgotten there; Bluetooth headphones are in Bluetooth settings on the same page |
 | Switch sound to TV, headphones or speakers | Control Center → **Sound Output**. Playing sound moves with it |
@@ -239,6 +242,9 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-frameinfo         Photo frame weather (Open-Meteo) and calendar (iCal)
   usr/libexec/couch-os-padbattery        Controller battery levels and low-battery warning (user service)
   usr/share/couch-os/release, whats-new  Version number and release notes shown after updates
+  usr/libexec/couch-os-steamwatch        Big Picture watchdog (user service)
+  usr/libexec/couch-os-healthwatch       Heat, storage and drive alerts (user service); drive check timer
+  usr/libexec/couch-os-guestwifi         Guest Wi-Fi details and QR code
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)
   usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture

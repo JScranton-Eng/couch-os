@@ -1,0 +1,9 @@
+[Unit]
+Description=CouchOS: check drive health 15 minutes after boot and daily
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy=timers.target

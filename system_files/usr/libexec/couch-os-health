@@ -5,7 +5,9 @@
   couch-os-health drives           root: JSON drive health (SMART) and wrong-size check
   couch-os-health fix-size DEV     root: remove a hidden area so a drive shows its full size
   couch-os-health space            JSON: what "Free up space" would clear (any user)
-  couch-os-health clean            clear the user-side items (any user)
+  couch-os-health clean [--auto]   clear the user-side items (any user); --auto: monthly
+                                   clean-up (game shader caches and thumbnails only, keeps Trash)
+  couch-os-health drives-save      root: save drive health for the alerts and the Health page
   couch-os-health clean-system     root: unused Flatpak parts, old logs, update caches
   couch-os-health report           write a support report to ~/Documents and print its path
 """
@@ -268,9 +270,26 @@ def space_items():
     return items
 
 
-def clean():
+DRIVES_CACHE = os.environ.get("COUCHOS_DRIVES_CACHE", "/var/lib/couch-os/drives.json")
+
+
+def drives_save():
+    data = {"checked": int(time.time()), "drives": drives()}
+    os.makedirs(os.path.dirname(DRIVES_CACHE), exist_ok=True)
+    with open(DRIVES_CACHE + ".tmp", "w") as fh:
+        json.dump(data, fh)
+    os.chmod(DRIVES_CACHE + ".tmp", 0o644)
+    os.replace(DRIVES_CACHE + ".tmp", DRIVES_CACHE)
+    return 0
+
+
+def clean(auto=False):
     freed = 0
     for it in space_items():
+        if auto and it["key"] not in ("shaders", "cache"):
+            continue
+        if auto and it["key"] == "cache":   # only thumbnails: apps' own caches stay warm
+            it = dict(it, paths=[p for p in it["paths"] if os.path.basename(p) == "thumbnails"])
         for p in it["paths"]:
             size = dir_size(p) if os.path.isdir(p) else (os.path.getsize(p) if os.path.exists(p) else 0)
             try:
@@ -349,7 +368,9 @@ def main(argv):
     elif cmd == "space":
         print(json.dumps([{k: v for k, v in i.items() if k != "paths"} for i in space_items()]))
     elif cmd == "clean":
-        return clean()
+        return clean(auto="--auto" in argv)
+    elif cmd == "drives-save":
+        return drives_save()
     elif cmd == "clean-system":
         return clean_system()
     elif cmd == "report":

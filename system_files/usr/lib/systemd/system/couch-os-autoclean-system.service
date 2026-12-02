@@ -1,0 +1,10 @@
+[Unit]
+Description=CouchOS: monthly system clean-up (unused app parts, old logs, update caches)
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+# skipped if anyone turned monthly clean-up off in the Control Center
+ExecCondition=/bin/sh -c '! ls /var/home/*/.config/couch-os/autoclean-off >/dev/null 2>&1'
+ExecStart=/usr/libexec/couch-os-health clean-system

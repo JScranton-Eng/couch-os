@@ -1,0 +1,10 @@
+[Unit]
+Description=CouchOS: monthly system clean-up
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+RandomizedDelaySec=2h
+
+[Install]
+WantedBy=timers.target

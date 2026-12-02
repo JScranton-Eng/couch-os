@@ -1,0 +1,12 @@
+[Unit]
+Description=CouchOS: warn on screen about heat, low storage or a failing drive
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-healthwatch
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=graphical-session.target

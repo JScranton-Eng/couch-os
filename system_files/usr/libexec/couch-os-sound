@@ -3,6 +3,7 @@
 
   couch-os-sound list       JSON list of outputs; "default": true marks the one in use
   couch-os-sound set ID     switch to an output and move playing sound to it
+  couch-os-sound next       switch to the next output (phone button)
 
 Outputs are the active sinks plus any other plugged-in HDMI/DisplayPort audio
 connection on a card (the NVIDIA card has one per video output, but only one
@@ -80,6 +81,18 @@ def main(argv):
     try:
         if len(argv) > 1 and argv[1] == "list":
             print(json.dumps(outputs()))
+            return 0
+        if len(argv) > 1 and argv[1] == "next":
+            outs = outputs()
+            cur = next((i for i, o in enumerate(outs) if o["default"]), -1)
+            nxt = outs[(cur + 1) % len(outs)]
+            set_output(nxt["id"])
+            try:
+                subprocess.run(["notify-send", "-a", "CouchOS", "-i", "audio-volume-high",
+                                "Sound output", nxt["name"]], capture_output=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            print(nxt["name"])
             return 0
         if len(argv) > 2 and argv[1] == "set":
             print(set_output(argv[2]))

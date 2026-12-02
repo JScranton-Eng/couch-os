@@ -28,7 +28,8 @@ chmod 0755 \
     /usr/libexec/couch-os-health \
     /usr/libexec/couch-os-sound \
     /usr/libexec/couch-os-bt \
-    /usr/libexec/couch-os-wake
+    /usr/libexec/couch-os-wake \
+    /usr/libexec/couch-os-phonebuttons
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
 ###    so Bazzite's own update and setup scripts keep working.
@@ -166,7 +167,7 @@ systemctl enable couch-os-driver-guard.path
 # Lets controllers and their receivers wake the PC from sleep
 systemctl enable couch-os-wake.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
-systemctl --global enable couch-os-steam-library.service
+systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.service couch-os-phonebuttons.path
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop
 systemctl --global enable couch-os-padshortcut.service
 # Family photo slideshow when the TV is idle

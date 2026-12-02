@@ -1,0 +1,9 @@
+[Unit]
+Description=CouchOS: add CouchOS buttons to paired phones (KDE Connect)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-phonebuttons
+
+[Install]
+WantedBy=default.target

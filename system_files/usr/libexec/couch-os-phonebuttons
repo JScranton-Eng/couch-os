@@ -1,0 +1,123 @@
+#!/usr/bin/python3
+"""CouchOS buttons for paired phones (KDE Connect "Run command").
+
+Adds the CouchOS buttons to every paired phone's command list, keeps any
+commands you added yourself, and refreshes KDE Connect so phones see them.
+Runs at login and whenever a phone is paired.
+
+  couch-os-phonebuttons          add/update the buttons
+  couch-os-phonebuttons --list   show the buttons
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+KC = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeconnect")
+BPM = "/usr/libexec/couch-os-bpm"
+VOL = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@"
+
+# Numbered so phones list them in this order
+BUTTONS = [
+    ("bigpicture", "01 Big Picture", f"{BPM} show"),
+    ("center", "02 Control Center", "/usr/bin/couch-os-center"),
+    ("close", "03 Close game or window", f"{BPM} close"),
+    ("volup", "04 Volume up", f"{VOL} 5%+"),
+    ("voldown", "05 Volume down", f"{VOL} 5%-"),
+    ("mute", "06 Mute / unmute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+    ("sound", "07 Sound: next output", "/usr/libexec/couch-os-sound next"),
+    ("photo", "08 Photo frame", "/usr/bin/couch-os-photoframe"),
+    ("sleep", "09 Sleep", "systemctl suspend"),
+    ("restart", "10 Restart", "systemctl reboot"),
+    ("poweroff", "11 Shut down", "systemctl poweroff"),
+]
+PREFIX = "couchos-"
+
+
+def device_dirs():
+    if not os.path.isdir(KC):
+        return []
+    return [os.path.join(KC, d) for d in sorted(os.listdir(KC))
+            if os.path.isdir(os.path.join(KC, d)) and re.fullmatch(r"[0-9A-Za-z_\-]{16,}", d)]
+
+
+def read_commands(path):
+    """Commands JSON from a QSettings file, plus the file's other lines."""
+    try:
+        with open(path) as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return {}, ["[General]"]
+    for i, line in enumerate(lines):
+        if line.startswith("commands="):
+            v = line[len("commands="):]
+            if v.startswith('"') and v.endswith('"'):
+                v = re.sub(r'\\(.)', r'\1', v[1:-1])
+            m = re.fullmatch(r"@ByteArray\((.*)\)", v)
+            try:
+                cmds = json.loads(m.group(1) if m else v or "{}")
+            except ValueError:
+                cmds = {}
+            return (cmds if isinstance(cmds, dict) else {}), lines[:i] + lines[i + 1:]
+    return {}, lines or ["[General]"]
+
+
+def write_commands(path, cmds, other):
+    blob = json.dumps(cmds, separators=(",", ":"))
+    value = '"@ByteArray(' + blob.replace("\\", "\\\\").replace('"', '\\"') + ')"'
+    if "[General]" not in other:
+        other = ["[General]"] + other
+    out = []
+    for line in other:
+        out.append(line)
+        if line == "[General]":
+            out.append("commands=" + value)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write("\n".join(out) + "\n")
+    os.replace(tmp, path)
+
+
+def update():
+    changed = False
+    for d in device_dirs():
+        path = os.path.join(d, "kdeconnect_runcommand", "config")
+        cmds, other = read_commands(path)
+        mine = {k: v for k, v in cmds.items() if not k.startswith(PREFIX)}
+        new = dict(mine)
+        for key, name, command in BUTTONS:
+            new[PREFIX + key] = {"name": name, "command": command}
+        if new != cmds:
+            write_commands(path, new, other)
+            changed = True
+    return changed
+
+
+def refresh_daemon():
+    """KDE Connect reads the list when a phone connects; restart it so phones get it now."""
+    if subprocess.run(["pgrep", "-x", "kdeconnectd"], capture_output=True).returncode != 0:
+        return
+    subprocess.run(["pkill", "-x", "kdeconnectd"], capture_output=True)
+    time.sleep(1.5)
+    # any D-Bus call starts it again
+    subprocess.run(["kdeconnect-cli", "--refresh"], capture_output=True, timeout=20)
+
+
+def main(argv):
+    if "--list" in argv:
+        for _k, name, command in BUTTONS:
+            print(f"{name:<28}{command}")
+        return 0
+    if update():
+        try:
+            refresh_daemon()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

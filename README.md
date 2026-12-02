@@ -154,7 +154,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 
 **Controller-first:** CouchOS adds its tiles to each Steam account's library automatically at login, with CouchOS artwork: apps, Couch apps and system tiles. They all appear on the Library's **Non-Steam** tab. If you remove one from Steam it stays removed. Tiles for apps that are still installing appear at a later login.
 
-**Phone as a remote (KDE Connect):** install the **KDE Connect** app on your phone (Google Play, F-Droid or the App Store), join the same Wi-Fi as CouchOS, then open **Phone (KDE Connect)** in the Control Center and pair. Your phone can then act as a touchpad and keyboard for the desktop, control media, and send files and links both ways.
+**Phone as a remote (KDE Connect):** install the **KDE Connect** app on your phone (Google Play, F-Droid or the App Store), join the same Wi-Fi as CouchOS, then open **Phone (KDE Connect)** in the Control Center and pair. Your phone can then act as a touchpad and keyboard for the desktop, control media, and send files and links both ways. CouchOS also adds one-tap buttons under **Run command** in the phone app: Big Picture, Control Center, Close game or window, Volume up/down, Mute, Sound: next output, Photo frame, Sleep, Restart and Shut down. Commands you add yourself are kept.
 
 **GE-Proton (ProtonUp-Qt):** if a Windows game won't run or runs badly, open **ProtonUp-Qt** (Steam tile or Control Center) → Add version → **GE-Proton** → Install. Restart Steam, then in that game: Properties → Compatibility → choose GE-Proton.
 
@@ -229,6 +229,7 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-sound             Sound Output switcher (pactl)
   usr/libexec/couch-os-bt                Controller pairing (bluetoothctl)
   usr/libexec/couch-os-wake              Wake from sleep with controllers (udev rule + boot service)
+  usr/libexec/couch-os-phonebuttons      CouchOS buttons for KDE Connect phones (Run command)
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)
   usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture

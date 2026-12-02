@@ -1,0 +1,10 @@
+[Unit]
+Description=CouchOS: add phone buttons when a phone is paired
+
+[Path]
+# a folder appears here for each newly paired phone
+PathChanged=%h/.config/kdeconnect
+Unit=couch-os-phonebuttons.service
+
+[Install]
+WantedBy=default.target

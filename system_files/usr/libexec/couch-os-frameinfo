@@ -103,15 +103,21 @@ def weather(cfg):
     if "lat" not in cfg:
         return None
     q = urllib.parse.urlencode({
-        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "auto", "forecast_days": 1,
-        "current": "temperature_2m,weather_code", "daily": "temperature_2m_max,temperature_2m_min",
+        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "auto", "forecast_days": 4,
+        "current": "temperature_2m,weather_code",
+        "daily": "temperature_2m_max,temperature_2m_min,weather_code",
         "temperature_unit": "fahrenheit" if cfg.get("units", "F") == "F" else "celsius"})
     d = json.loads(get(f"{WX}?{q}"))
     cur, day = d.get("current") or {}, d.get("daily") or {}
     return {"place": cfg.get("city", ""), "temp": round(cur.get("temperature_2m", 0)),
             "text": describe(cur.get("weather_code")),
             "high": round((day.get("temperature_2m_max") or [0])[0]),
-            "low": round((day.get("temperature_2m_min") or [0])[0]), "units": cfg.get("units", "F")}
+            "low": round((day.get("temperature_2m_min") or [0])[0]), "units": cfg.get("units", "F"),
+            "days": [{"date": dt, "high": round(hi), "low": round(lo), "text": describe(code)}
+                     for dt, hi, lo, code in zip(day.get("time") or [], day.get("temperature_2m_max") or [],
+                                                 day.get("temperature_2m_min") or [],
+                                                 day.get("weather_code") or [])
+                     if hi is not None and lo is not None]}
 
 
 # ---------------------------------------------------------------- calendar

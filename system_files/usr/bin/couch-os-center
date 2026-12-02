@@ -44,6 +44,9 @@ BT = "/usr/libexec/couch-os-bt"
 WAKE_OFF = "/etc/couch-os/wake-off"
 TV_CONF = "/etc/couch-os/tv.json"
 FRAMEINFO = "/usr/libexec/couch-os-frameinfo"
+FRAME_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                           "couch-os", "frame-info.json")
+WEATHER_EVERY = 20 * 60
 PADBATTERY = "/usr/libexec/couch-os-padbattery"
 RELEASE = "/usr/share/couch-os/release"
 WHATS_NEW = "/usr/share/couch-os/whats-new"
@@ -65,6 +68,7 @@ QLabel { color: #e8eaf2; }
 QLabel#title { font-size: 28px; font-weight: 600; }
 QLabel#status { color: #9aa0b8; font-size: 14px; }
 QLabel#hint { color: #6e748a; font-size: 12px; }
+QLabel#wxnow { font-size: 28px; font-weight: 600; }
 QToolButton#tile {
     background: #10101b; border: 2px solid #1c1c2e; border-radius: 16px;
     color: #e8eaf2; font-size: 15px; padding: 8px;
@@ -528,6 +532,22 @@ class Center(QWidget):
         titles.addStretch()
         header.addLayout(titles)
         header.addStretch()
+        # Weather, top right (town set in Console Settings → Weather; shared with the photo frame)
+        wx = QVBoxLayout()
+        self.wx_now = QLabel()
+        self.wx_now.setObjectName("wxnow")
+        self.wx_line = QLabel()
+        self.wx_line.setObjectName("status")
+        self.wx_days = QLabel()
+        self.wx_days.setObjectName("status")
+        wx.addStretch()
+        for w in (self.wx_now, self.wx_line, self.wx_days):
+            w.setAlignment(Qt.AlignmentFlag.AlignRight)
+            wx.addWidget(w)
+        wx.addStretch()
+        header.addLayout(wx)
+        self.wx_proc = None
+        self.wx_asked = 0
         root.addLayout(header)
 
         self.tiles = []
@@ -644,6 +664,39 @@ class Center(QWidget):
             line1 += " · update ready, restart to apply"
         self.status1.setText(line1)
         self.status2.setText("   ·   ".join(x for x in (gpu_status(), storage_status(), remote_status()) if x))
+        self.refresh_weather()
+
+    def refresh_weather(self):
+        cache = self.json_from_file(FRAME_CACHE) or {}
+        fi = (self.json_from_file(os.path.join(CFG, "frame.json")) or {})
+        w = cache.get("weather")
+        if not fi.get("city"):
+            self.wx_now.setText("")
+            self.wx_line.setText("Weather: set your town in Console Settings")
+            self.wx_days.setText("")
+            return
+        stale = (time.time() - cache.get("updated", 0) > WEATHER_EVERY or not w or "days" not in w
+                 or w.get("place") != fi.get("city"))
+        busy = self.wx_proc is not None and self.wx_proc.poll() is None
+        if stale and not busy and time.time() - self.wx_asked > 120:   # retry a failed fetch every 2 min
+            self.wx_asked = time.time()
+            self.wx_proc = subprocess.Popen([FRAMEINFO, "refresh"], stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL)
+        if not w:
+            self.wx_now.setText("")
+            self.wx_line.setText(f"Getting the weather for {fi['city'].split(',')[0]}...")
+            self.wx_days.setText("")
+            return
+        self.wx_now.setText(f"{w['temp']}°  {w['text']}".strip())
+        self.wx_line.setText(f"{w['place'].split(',')[0]}   ·   H {w['high']}°   L {w['low']}°")
+        days = []
+        for d in (w.get("days") or [])[1:4]:
+            try:
+                name = time.strftime("%a", time.strptime(d["date"], "%Y-%m-%d"))
+            except (KeyError, ValueError):
+                continue
+            days.append(f"{name} {d['high']}°/{d['low']}°")
+        self.wx_days.setText("   ".join(days))
 
     # ---- navigation
     def move(self, action):
@@ -1176,7 +1229,7 @@ class Center(QWidget):
                      f"Photo frame when idle:  {'Off' if frame_off else f'On, after {mins} min'}"]
             fi = (self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {})
             watch_on = not os.path.exists(os.path.join(CFG, "steam-watchdog-off"))
-            items += [f"Photo frame weather:  {fi.get('city') or 'off'}"
+            items += [f"Weather town:  {fi.get('city') or 'off'}"
                       + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
                       f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}",
                       f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
@@ -1213,8 +1266,8 @@ class Center(QWidget):
     def frame_weather(self, fi):
         opts = ["Set the town"] + (["Use °C" if fi.get("units", "F") == "F" else "Use °F", "Turn weather off"]
                                    if fi.get("city") else [])
-        k = self.pick("Photo frame weather", opts, "Shows today's weather in the corner of the photo "
-                      "frame (from Open-Meteo, free, no account).", width=640)
+        k = self.pick("Weather", opts, "Shows the weather at the top of the Control Center and in the "
+                      "corner of the photo frame (from Open-Meteo, free, no account).", width=700)
         if k == 0:
             town = self.enter_text("Which town? For example: Boston, MA\n\nType with a keyboard, the "
                                    "Steam keyboard (Steam + X), or your phone (KDE Connect → Remote input).",
@@ -1226,9 +1279,12 @@ class Center(QWidget):
                     self.tell((r.stderr.strip() if r is not None else "") or "Couldn't find that town.")
                 else:
                     self.tell(f"Weather set for {r.stdout.strip()}.")
+                    self.wx_asked = 0
+                    self.refresh_weather()
         elif k == 1:
-            subprocess.run([FRAMEINFO, "set-units", "C" if fi.get("units", "F") == "F" else "F"],
-                           capture_output=True, timeout=60)
+            self.busy("Switching units...", lambda: subprocess.run(
+                [FRAMEINFO, "set-units", "C" if fi.get("units", "F") == "F" else "F"],
+                capture_output=True, timeout=60))
         elif k == 2:
             subprocess.run([FRAMEINFO, "clear-city"], capture_output=True, timeout=60)
 

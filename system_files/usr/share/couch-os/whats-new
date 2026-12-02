@@ -1,0 +1,17 @@
+## 18
+- New Control Center tiles: Power, Controllers, Sound Output, Game Streaming, Console Settings, Health & Storage.
+- Sleep, and wake CouchOS with a controller button.
+- Pair Bluetooth controllers from the couch; see their battery levels, with a warning when one gets low.
+- Your Fire TV turns on and switches to CouchOS when CouchOS starts or wakes (Power → TV power).
+- One-tap phone buttons in KDE Connect (Run command).
+- Game Streaming to phones, tablets and other TVs with Moonlight.
+- Health & Storage: temperatures, drive health, free up space, support report.
+- Drivers & GPU page, with protection from NVIDIA drivers that can't run your card.
+- Drive Eraser in the app menu, for USB sticks and extra drives.
+- Photo frame can show today's weather and your next family events.
+- Remote desktop help from your PC over Tailscale (Remote Access).
+- BIOS advice now matches this PC's hardware.
+## 17
+- Control Center fits 1920×1080 at 150%, BIOS Settings page, Raspberry Pi Imager.
+## 16
+- SuperTuxKart, GCompris, Karaoke, Kodi, YouTube Kids, video calls, photo frame, Game Boost, LibreOffice and printing.

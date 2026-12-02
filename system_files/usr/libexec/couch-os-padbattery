@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""CouchOS controller batteries.
+
+  couch-os-padbattery list    JSON: each controller battery the kernel reports
+  couch-os-padbattery watch   keep checking; warn on screen when one gets low
+
+Controllers report batteries through /sys/class/power_supply (Xbox, PlayStation,
+Switch Pro, 8BitDo and others). The PC's own batteries (none on a desktop) and
+mice/keyboards that say they aren't gamepads are left out.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+SYS = os.environ.get("COUCHOS_SYS", "/sys")
+LOW, CLEAR = 15, 25          # warn at or below LOW %, re-arm once above CLEAR % or charging
+LEVELS = {"Critical": 5, "Low": 15, "Normal": 60, "High": 85, "Full": 100}
+PAD_WORDS = ("controller", "gamepad", "joy-con", "xbox", "dualsense", "dualshock", "8bitdo",
+             "pro controller", "wireless", "ps-controller", "hid-", "nintendo", "steam")
+
+
+def read(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def batteries():
+    out = []
+    for d in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
+        if read(os.path.join(d, "scope")) != "Device" or read(os.path.join(d, "type")) != "Battery":
+            continue
+        name = read(os.path.join(d, "model_name")) or os.path.basename(d)
+        ident = (name + " " + os.path.basename(d)).lower()
+        if not any(w in ident for w in PAD_WORDS) or any(w in ident for w in ("mouse", "keyboard")):
+            continue
+        cap = read(os.path.join(d, "capacity"))
+        level = read(os.path.join(d, "capacity_level"))
+        pct = int(cap) if cap.isdigit() else LEVELS.get(level)
+        status = read(os.path.join(d, "status"))
+        out.append({"id": os.path.basename(d), "name": name, "percent": pct,
+                    "exact": cap.isdigit(), "charging": status in ("Charging", "Full")})
+    return out
+
+
+def text(b):
+    if b["percent"] is None:
+        return "battery level unknown"
+    pct = f"{b['percent']}%" if b["exact"] else {5: "critical", 15: "low", 60: "OK", 85: "high", 100: "full"}[b["percent"]]
+    return pct + (", charging" if b["charging"] else "")
+
+
+def notify(title, body):
+    try:
+        subprocess.run(["notify-send", "-a", "CouchOS", "-u", "critical", "-i", "input-gaming",
+                        title, body], timeout=5, capture_output=True)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def watch(interval=120):
+    warned = set()
+    while True:
+        for b in batteries():
+            p = b["percent"]
+            if p is None:
+                continue
+            if b["charging"] or p > CLEAR:
+                warned.discard(b["id"])
+            elif p <= LOW and b["id"] not in warned:
+                warned.add(b["id"])
+                notify("Controller battery low", f"{b['name']}: {text(b)}. Charge it soon.")
+        time.sleep(interval)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "list"
+    if cmd == "list":
+        print(json.dumps([dict(b, text=text(b)) for b in batteries()]))
+        return 0
+    if cmd == "watch":
+        watch(int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 120)
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

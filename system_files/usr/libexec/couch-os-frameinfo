@@ -1,0 +1,262 @@
+#!/usr/bin/python3
+"""CouchOS photo frame extras: today's weather and the next family events.
+
+  couch-os-frameinfo set-city "Worcester, MA"   look the place up and save it
+  couch-os-frameinfo set-calendar URL           a calendar's private iCal (.ics) link
+  couch-os-frameinfo set-units F|C
+  couch-os-frameinfo clear-city | clear-calendar
+  couch-os-frameinfo refresh                    fetch weather and events into the cache
+  couch-os-frameinfo show                       print settings and cache as JSON
+
+Weather comes from Open-Meteo (free, no account). Settings live in
+~/.config/couch-os/frame.json, the cache in ~/.cache/couch-os/frame-info.json.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+
+CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "couch-os", "frame.json")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "couch-os", "frame-info.json")
+GEO = os.environ.get("COUCHOS_GEO_URL", "https://geocoding-api.open-meteo.com/v1/search")
+WX = os.environ.get("COUCHOS_WX_URL", "https://api.open-meteo.com/v1/forecast")
+UA = {"User-Agent": "CouchOS photo frame"}
+
+STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
+          "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia",
+          "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
+          "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts",
+          "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana",
+          "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico",
+          "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
+          "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina",
+          "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont",
+          "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
+          "DC": "District of Columbia"}
+
+WEATHER = [((0,), "Clear"), ((1,), "Mostly clear"), ((2,), "Partly cloudy"), ((3,), "Cloudy"),
+           ((45, 48), "Fog"), (range(51, 58), "Drizzle"), (range(61, 68), "Rain"),
+           (range(71, 78), "Snow"), (range(80, 83), "Showers"), ((85, 86), "Snow showers"),
+           (range(95, 100), "Thunderstorms")]
+
+
+def describe(code):
+    for codes, text in WEATHER:
+        if code in codes:
+            return text
+    return ""
+
+
+def load(path, default):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as fh:
+        json.dump(data, fh, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def get(url, timeout=15):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+        return r.read()
+
+
+# ---------------------------------------------------------------- weather
+def set_city(text):
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if not parts:
+        return "Type a town, e.g. Worcester, MA"
+    name, region = parts[0], (parts[1] if len(parts) > 1 else "")
+    region_full = STATES.get(region.upper(), region)
+    q = urllib.parse.urlencode({"name": name, "count": 10, "language": "en", "format": "json"})
+    try:
+        results = json.loads(get(f"{GEO}?{q}")).get("results") or []
+    except (OSError, ValueError) as e:
+        return f"Couldn't look that up ({e}). Is the internet connected?"
+    if region:
+        wanted = region_full.lower()
+        results = [r for r in results if wanted in (r.get("admin1", "") + " " + r.get("country", "")
+                                                    + " " + r.get("country_code", "")).lower()] or results
+    if not results:
+        return f"Couldn't find {text}."
+    r = results[0]
+    cfg = load(CFG, {})
+    cfg.update({"city": f"{r['name']}, {r.get('admin1') or r.get('country', '')}".strip(", "),
+                "lat": r["latitude"], "lon": r["longitude"]})
+    cfg.setdefault("units", "F" if r.get("country_code") in ("US", "LR", "MM") else "C")
+    save(CFG, cfg)
+    print(cfg["city"])
+    return None
+
+
+def weather(cfg):
+    if "lat" not in cfg:
+        return None
+    q = urllib.parse.urlencode({
+        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "auto", "forecast_days": 1,
+        "current": "temperature_2m,weather_code", "daily": "temperature_2m_max,temperature_2m_min",
+        "temperature_unit": "fahrenheit" if cfg.get("units", "F") == "F" else "celsius"})
+    d = json.loads(get(f"{WX}?{q}"))
+    cur, day = d.get("current") or {}, d.get("daily") or {}
+    return {"place": cfg.get("city", ""), "temp": round(cur.get("temperature_2m", 0)),
+            "text": describe(cur.get("weather_code")),
+            "high": round((day.get("temperature_2m_max") or [0])[0]),
+            "low": round((day.get("temperature_2m_min") or [0])[0]), "units": cfg.get("units", "F")}
+
+
+# ---------------------------------------------------------------- calendar
+def unfold(text):
+    return re.sub(r"\r?\n[ \t]", "", text).splitlines()
+
+
+def parse_dt(value, params):
+    """iCal DTSTART -> (local datetime, all_day)."""
+    value = value.strip()
+    if "VALUE=DATE" in params and "VALUE=DATE-TIME" not in params or re.fullmatch(r"\d{8}", value):
+        d = datetime.strptime(value[:8], "%Y%m%d")
+        return d, True
+    if value.endswith("Z"):
+        d = datetime.strptime(value[:-1], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        return d.astimezone().replace(tzinfo=None), False
+    return datetime.strptime(value[:15], "%Y%m%dT%H%M%S"), False   # TZID times: treat as local
+
+
+def events_simple(text, start, end):
+    out, ev = [], None
+    for line in unfold(text):
+        if line == "BEGIN:VEVENT":
+            ev = {}
+        elif line == "END:VEVENT" and ev is not None:
+            if "start" in ev and start <= ev["start"] < end and ev.get("status") != "CANCELLED":
+                out.append(ev)
+            ev = None
+        elif ev is not None and ":" in line:
+            key, val = line.split(":", 1)
+            name, _, params = key.partition(";")
+            if name == "DTSTART":
+                try:
+                    ev["start"], ev["all_day"] = parse_dt(val, params)
+                except ValueError:
+                    pass
+            elif name == "SUMMARY":
+                ev["title"] = val.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").strip()
+            elif name == "STATUS":
+                ev["status"] = val.strip()
+    return out
+
+
+def events_full(text, start, end):
+    """Expands repeating events when the iCal libraries are installed."""
+    import icalendar
+    import recurring_ical_events
+    cal = icalendar.Calendar.from_ical(text)
+    out = []
+    for e in recurring_ical_events.of(cal).between(start, end):
+        s = e.get("DTSTART").dt
+        all_day = not isinstance(s, datetime)
+        if all_day:
+            s = datetime(s.year, s.month, s.day)
+        elif s.tzinfo:
+            s = s.astimezone().replace(tzinfo=None)
+        if str(e.get("STATUS", "")).upper() == "CANCELLED":
+            continue
+        out.append({"start": s, "all_day": all_day, "title": str(e.get("SUMMARY", "")).strip()})
+    return out
+
+
+def label(ev, today):
+    d = ev["start"].date()
+    day = "Today" if d == today else "Tomorrow" if d == today + timedelta(days=1) else ev["start"].strftime("%a %b %-d")
+    if ev["all_day"]:
+        return day
+    return f"{day} {ev['start'].strftime('%-I:%M %p').replace(':00 ', ' ')}"
+
+
+def calendar(cfg, now=None):
+    url = cfg.get("calendar")
+    if not url:
+        return None
+    now = now or datetime.now()
+    text = get(url, timeout=25).decode("utf-8", "replace")
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=8)
+    try:
+        evs = events_full(text, start, end)
+    except Exception:   # libraries missing or an unusual calendar: plain parser
+        evs = events_simple(text, start, end)
+    # all-day events count from midnight; timed ones only once they're still ahead
+    evs = [e for e in evs if e.get("title") and (e["all_day"] or e["start"] >= now - timedelta(minutes=30))]
+    evs.sort(key=lambda e: (e["start"], not e["all_day"]))
+    return [{"when": label(e, now.date()), "title": e["title"][:48]} for e in evs[:3]]
+
+
+def refresh():
+    cfg = load(CFG, {})
+    cache = load(CACHE, {})
+    for key, fn in (("weather", weather), ("events", calendar)):
+        try:
+            cache[key] = fn(cfg)
+            cache.pop(key + "_error", None)
+        except Exception as e:          # keep the last good value on a network hiccup
+            cache[key + "_error"] = str(e)[:200]
+    cache["updated"] = int(time.time())
+    save(CACHE, cache)
+    return cache
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "show"
+    cfg = load(CFG, {})
+    if cmd == "set-city" and len(argv) > 2:
+        err = set_city(" ".join(argv[2:]))
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        refresh()
+    elif cmd == "set-calendar" and len(argv) > 2:
+        url = argv[2].strip()
+        if url.startswith("webcal://"):
+            url = "https://" + url[len("webcal://"):]
+        if not url.startswith("https://"):
+            print("That isn't a calendar link. It should start with https:// or webcal://", file=sys.stderr)
+            return 1
+        cfg["calendar"] = url
+        save(CFG, cfg)
+        try:
+            calendar(cfg)
+        except Exception as e:
+            print(f"Saved, but couldn't read the calendar yet ({e}).", file=sys.stderr)
+            return 1
+        refresh()
+    elif cmd == "set-units" and len(argv) > 2 and argv[2].upper() in ("F", "C"):
+        cfg["units"] = argv[2].upper()
+        save(CFG, cfg)
+        refresh()
+    elif cmd in ("clear-city", "clear-calendar"):
+        for k in (("city", "lat", "lon") if cmd == "clear-city" else ("calendar",)):
+            cfg.pop(k, None)
+        save(CFG, cfg)
+        refresh()
+    elif cmd == "refresh":
+        refresh()
+    elif cmd == "show":
+        print(json.dumps({"settings": {k: v for k, v in cfg.items() if k != "calendar"} |
+                          {"calendar": bool(cfg.get("calendar"))}, "cache": load(CACHE, {})}))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

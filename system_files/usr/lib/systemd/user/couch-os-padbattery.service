@@ -1,0 +1,12 @@
+[Unit]
+Description=CouchOS: warn on screen when a controller battery is low
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/couch-os-padbattery watch
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

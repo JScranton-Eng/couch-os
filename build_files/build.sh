@@ -31,6 +31,8 @@ chmod 0755 \
     /usr/libexec/couch-os-wake \
     /usr/libexec/couch-os-phonebuttons \
     /usr/libexec/couch-os-tv \
+    /usr/libexec/couch-os-frameinfo \
+    /usr/libexec/couch-os-padbattery \
     /usr/lib/systemd/system-sleep/couch-os-tv
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
@@ -56,6 +58,10 @@ dnf5 install -y --skip-unavailable exfatprogs ntfsprogs
 dnf5 install -y --skip-unavailable smartmontools hdparm
 # TV power control (Fire TV / Android TV over the network)
 dnf5 install -y --skip-unavailable android-tools
+# Photo frame calendar: expand repeating events
+dnf5 install -y --skip-unavailable python3-icalendar python3-recurring-ical-events
+# Remote desktop help (Plasma's RDP server)
+dnf5 install -y --skip-unavailable krdp
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
@@ -157,6 +163,9 @@ if command -v firewall-offline-cmd >/dev/null; then
     for p in 47984/tcp 47989/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 48002/udp 48010/udp; do
         firewall-offline-cmd --zone="$ZONE" --add-port="$p" >/dev/null || echo "$p already open in $ZONE"
     done
+    # Remote desktop (RDP) only from Tailscale addresses, never the open network
+    firewall-offline-cmd --zone="$ZONE" --add-rich-rule='rule family="ipv4" source address="100.64.0.0/10" port port="3389" protocol="tcp" accept' \
+        || echo "RDP over Tailscale already allowed in $ZONE"
 fi
 
 ### 9. Services
@@ -177,7 +186,7 @@ systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.s
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop
 systemctl --global enable couch-os-padshortcut.service
 # Family photo slideshow when the TV is idle
-systemctl --global enable couch-os-photoframe-idle.service
+systemctl --global enable couch-os-photoframe-idle.service couch-os-padbattery.service
 # Remote access (Tailscale ships with Bazzite but is off by default). It stays
 # idle until you sign in with "couch-os remote setup" or the Remote Access tile.
 systemctl enable tailscaled.service

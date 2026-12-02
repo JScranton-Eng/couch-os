@@ -140,6 +140,10 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Update, Wi-Fi, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Sleep, restart, shut down | Control Center → **Power**. **Wake with controller** (on by default) lets a controller button wake CouchOS from sleep: works with USB receivers and Bluetooth adapters; some pads can't. Wake from your phone via Moonlight works too |
 | TV turns on with CouchOS | Control Center → **Power** → **TV power** (Fire TV and other Android TV sets). One-time: on the TV, Settings → My Fire TV → Developer Options → **ADB debugging** on, then Search and choose **Always allow** on the TV. The TV then turns on and switches to CouchOS's HDMI input whenever CouchOS starts or wakes; optionally it turns off when CouchOS sleeps or shuts down (not on restart). The graphics card has no HDMI-CEC, so this works over the network instead |
+| Controller batteries | Shown at the top of Control Center → **Controllers**; an on-screen warning appears when a pad drops to 15% (again only after it's charged) |
+| Photo frame weather and calendar | Control Center → **Console Settings** → Photo frame weather (type your town, e.g. Worcester, MA; °F or °C) and Photo frame calendar (paste a calendar's private iCal link, e.g. Google Calendar → Settings → your calendar → Secret address in iCal format). Weather from Open-Meteo, no account |
+| Remote desktop help | Control Center → **Remote Access** → Remote desktop from your PC: turn on the RDP server and add a remote desktop user, then on your PC use Remote Desktop Connection to CouchOS's Tailscale address. Only Tailscale addresses can connect |
+| What's new | After an update, a notification says so; the Control Center shows the changes the next time you open it. Any time: **Help & What's New** |
 | Pair a controller | Control Center → **Controllers** → Pair a new controller, then follow the on-screen pairing-mode steps. Paired pads can be reconnected or forgotten there; Bluetooth headphones are in Bluetooth settings on the same page |
 | Switch sound to TV, headphones or speakers | Control Center → **Sound Output**. Playing sound moves with it |
 | Play CouchOS games on another screen | Control Center → **Game Streaming** → Turn streaming on (sets up Sunshine), then Pair: open Moonlight on the phone, tablet or PC and enter its PIN |
@@ -232,6 +236,9 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-wake              Wake from sleep with controllers (udev rule + boot service)
   usr/libexec/couch-os-phonebuttons      CouchOS buttons for KDE Connect phones (Run command)
   usr/libexec/couch-os-tv                TV power over the network (adb + Wake-on-LAN), sleep hook and services
+  usr/libexec/couch-os-frameinfo         Photo frame weather (Open-Meteo) and calendar (iCal)
+  usr/libexec/couch-os-padbattery        Controller battery levels and low-battery warning (user service)
+  usr/share/couch-os/release, whats-new  Version number and release notes shown after updates
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)
   usr/libexec/couch-os-bios              BIOS Settings (Lenovo think-lmi), safe settings list only
   usr/share/couch-os/kwin/bpm.js         Window-manager script used to hide/show Big Picture

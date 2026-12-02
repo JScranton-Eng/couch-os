@@ -25,7 +25,7 @@ from datetime import datetime
 
 from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPixmap
-from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget,
+from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                              QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 SHARE = "/usr/share/couch-os/center"
@@ -43,6 +43,11 @@ SOUND = "/usr/libexec/couch-os-sound"
 BT = "/usr/libexec/couch-os-bt"
 WAKE_OFF = "/etc/couch-os/wake-off"
 TV_CONF = "/etc/couch-os/tv.json"
+FRAMEINFO = "/usr/libexec/couch-os-frameinfo"
+PADBATTERY = "/usr/libexec/couch-os-padbattery"
+RELEASE = "/usr/share/couch-os/release"
+WHATS_NEW = "/usr/share/couch-os/whats-new"
+KRDP_UNIT = "app-org.kde.krdpserver.service"
 SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
 HELP_URL = "https://github.com/JScranton-Eng/couch-os#readme"
@@ -295,6 +300,52 @@ class Busy(QDialog):
         pass   # Esc must not close it early
 
 
+class TextEntry(QDialog):
+    """Typed answer: keyboard, the Steam keyboard (Steam + X) or a phone via KDE Connect."""
+
+    def __init__(self, parent, text, value="", placeholder=""):
+        super().__init__(parent)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(px(36), px(28), px(36), px(24))
+        lay.setSpacing(px(16))
+        label = QLabel(text)
+        label.setWordWrap(True)
+        label.setMinimumWidth(px(620))
+        lay.addWidget(label)
+        self.edit = QLineEdit(value)
+        self.edit.setPlaceholderText(placeholder)
+        self.edit.setStyleSheet(f"font-size:{px(18)}px; padding:{px(10)}px; border-radius:{px(8)}px;"
+                                "background:#10101b; color:#e8eaf2; border:2px solid #2a2a44;")
+        self.edit.returnPressed.connect(self.accept)
+        lay.addWidget(self.edit)
+        row = QHBoxLayout()
+        row.addStretch()
+        self.buttons = []
+        for caption, slot in (("Save", self.accept), ("Cancel", self.reject)):
+            b = QPushButton(caption)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+            self.buttons.append(b)
+        lay.addLayout(row)
+        self.edit.setFocus()
+
+    def handle(self, action):
+        if action == "back":
+            self.reject()
+        elif action == "select" and not self.edit.hasFocus():
+            focused = [b for b in self.buttons if b.hasFocus()]
+            (focused[0] if focused else self.buttons[0]).click()
+        elif action in ("down", "right") and self.edit.hasFocus():
+            self.buttons[0].setFocus()
+        elif action in ("up",) and not self.edit.hasFocus():
+            self.edit.setFocus()
+        elif action in ("left", "right") and not self.edit.hasFocus():
+            i = 1 if self.buttons[0].hasFocus() else 0
+            self.buttons[i if action == "right" else 0].setFocus()
+
+
 class Choice(QDialog):
     """Big, controller-friendly message / yes-no dialog."""
 
@@ -393,6 +444,7 @@ class Center(QWidget):
         self.setObjectName("root")
         self.setWindowTitle("CouchOS Control Center")
         self.setWindowIcon(QIcon(os.path.join(SHARE, "couchos.png")))
+        self.whats_new_pending = False
         self.dialog = None
         self.last_pad = (0.0, "")
         self.admin_done.connect(self.on_admin_done)
@@ -432,7 +484,7 @@ class Center(QWidget):
             ("controllers", "gamepad", "Controllers", self.do_controllers),
             ("sound", "speaker", "Sound Output", self.do_sound),
             ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
-            ("remote", "remote", "Remote Access", lambda: run([ACTION, "remote"])),
+            ("remote", "remote", "Remote Access", self.do_remote),
             ("streaming", "cast", "Game Streaming", self.do_streaming),
             ("settings", "cog", "Console Settings", self.do_settings),
             ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
@@ -444,7 +496,7 @@ class Center(QWidget):
             ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
             ("bios", "sliders", "BIOS Settings", self.do_bios),
             ("health", "heart", "Health & Storage", self.do_health),
-            ("help", "help", "Help", lambda: run(["xdg-open", HELP_URL])),
+            ("help", "help", "Help & What's New", self.do_help),
         ]
         grid = QGridLayout()
         grid.setSpacing(px(14))
@@ -474,6 +526,7 @@ class Center(QWidget):
         self.index = 0
         self.tiles[0].setFocus()
         self.refresh()
+        self.check_whats_new()
         timer = QTimer(self)
         timer.timeout.connect(self.tick)
         timer.start(5000)
@@ -487,6 +540,46 @@ class Center(QWidget):
         super().changeEvent(ev)
         if ev.type() == ev.Type.ActivationChange and self.isActiveWindow():
             self.refresh()
+            if self.whats_new_pending and self.dialog is None:
+                self.whats_new_pending = False
+                QTimer.singleShot(400, lambda: self.show_whats_new(mark_seen=True))
+
+    # ---- what's new
+    def release(self):
+        return (read_text(RELEASE) or "").strip()
+
+    def check_whats_new(self):
+        rel = self.release()
+        seen = (read_text(os.path.join(CFG, "seen-release")) or "").strip()
+        self.whats_new_pending = bool(rel) and rel != seen
+        if self.whats_new_pending and seen:
+            # opened behind Big Picture at login: say so where it will be seen
+            subprocess.Popen(["notify-send", "-a", "CouchOS", "-i", "system-software-update",
+                              f"CouchOS updated to rev {rel}",
+                              "Hold Select + Start and open the Control Center to see what's new."],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def show_whats_new(self, mark_seen=False):
+        notes = read_text(WHATS_NEW) or ""
+        rel = self.release()
+        section = re.search(rf"^## {re.escape(rel)}\n(.*?)(?=^## |\Z)", notes, re.M | re.S)
+        lines = [ln[2:].strip() for ln in (section.group(1) if section else "").splitlines()
+                 if ln.startswith("- ")] or ["No notes for this version."]
+        self.pick(f"What's new in CouchOS rev {rel}", lines,
+                  "Scroll with the D-pad; B or A closes. Full details: Help & What's New → CouchOS guide.",
+                  width=1100)
+        if mark_seen and rel:
+            os.makedirs(CFG, exist_ok=True)
+            with open(os.path.join(CFG, "seen-release"), "w") as fh:
+                fh.write(rel + "\n")
+
+    def do_help(self):
+        c = self.pick("Help & What's New", [f"What's new in rev {self.release() or '?'}",
+                                            "CouchOS guide (opens in Chrome)"], width=640)
+        if c == 0:
+            self.show_whats_new(mark_seen=True)
+        elif c == 1:
+            run(["xdg-open", HELP_URL])
 
     # ---- status
     def refresh(self):
@@ -564,6 +657,16 @@ class Center(QWidget):
 
     def tell(self, text):
         self.ask(text, yes="OK", no=None)
+
+    def enter_text(self, text, value="", placeholder=""):
+        """Returns the typed text, or None if cancelled."""
+        self.dialog = TextEntry(self, text, value, placeholder)
+        try:
+            ok = self.dialog.exec() == QDialog.DialogCode.Accepted
+            return self.dialog.edit.text().strip() if ok else None
+        finally:
+            self.dialog = None
+            self.tiles[self.index].setFocus()
 
     def pick(self, title, items, note="", width=640):
         """Returns the chosen index, or None."""
@@ -989,6 +1092,10 @@ class Center(QWidget):
                      f"Controller shortcuts (Select+Start, Select+B):  {'On' if shortcut_on() else 'Off'}",
                      f"Control Center at startup:  {'Off' if center_off else 'On'}",
                      f"Photo frame when idle:  {'Off' if frame_off else f'On, after {mins} min'}"]
+            fi = (self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {})
+            items += [f"Photo frame weather:  {fi.get('city') or 'off'}"
+                      + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
+                      f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}"]
             c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
             if c is None:
                 return
@@ -1001,6 +1108,10 @@ class Center(QWidget):
                 self.do_shortcut()
             elif c == 3:
                 toggle_flag("center-autostart-off")
+            elif c == 5:
+                self.frame_weather(fi)
+            elif c == 6:
+                self.frame_calendar(fi)
             elif c == 4:
                 opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
                 k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow "
@@ -1013,6 +1124,89 @@ class Center(QWidget):
                     with open(os.path.join(CFG, "photoframe-minutes"), "w") as fh:
                         fh.write(opts[k].split()[1] + "\n")
 
+    def frame_weather(self, fi):
+        opts = ["Set the town"] + (["Use °C" if fi.get("units", "F") == "F" else "Use °F", "Turn weather off"]
+                                   if fi.get("city") else [])
+        k = self.pick("Photo frame weather", opts, "Shows today's weather in the corner of the photo "
+                      "frame (from Open-Meteo, free, no account).", width=640)
+        if k == 0:
+            town = self.enter_text("Which town? For example: Worcester, MA\n\nType with a keyboard, the "
+                                   "Steam keyboard (Steam + X), or your phone (KDE Connect → Remote input).",
+                                   fi.get("city", ""), "Town, State")
+            if town:
+                r = self.busy("Looking it up...", lambda: subprocess.run(
+                    [FRAMEINFO, "set-city", town], capture_output=True, text=True, timeout=60))
+                if r is None or r.returncode != 0:
+                    self.tell((r.stderr.strip() if r is not None else "") or "Couldn't find that town.")
+                else:
+                    self.tell(f"Weather set for {r.stdout.strip()}.")
+        elif k == 1:
+            subprocess.run([FRAMEINFO, "set-units", "C" if fi.get("units", "F") == "F" else "F"],
+                           capture_output=True, timeout=60)
+        elif k == 2:
+            subprocess.run([FRAMEINFO, "clear-city"], capture_output=True, timeout=60)
+
+    def frame_calendar(self, fi):
+        opts = ["Connect a calendar"] + (["Disconnect it"] if fi.get("calendar") else [])
+        k = self.pick("Photo frame calendar", opts, "Shows the next three events from a family "
+                      "calendar. In Google Calendar on a computer: Settings → your calendar → "
+                      "Integrate calendar → Secret address in iCal format. Copy it on your phone and "
+                      "paste it here with KDE Connect, or type it.", width=820)
+        if k == 0:
+            url = self.enter_text("Paste the calendar's private iCal link (starts with https:// or webcal://).",
+                                  "", "https://calendar.google.com/calendar/ical/...")
+            if url:
+                r = self.busy("Reading the calendar...", lambda: subprocess.run(
+                    [FRAMEINFO, "set-calendar", url], capture_output=True, text=True, timeout=90))
+                self.tell("Calendar connected. Its next events now show on the photo frame."
+                          if r is not None and r.returncode == 0 else
+                          ((r.stderr.strip() if r is not None else "") or "Couldn't read that calendar."))
+        elif k == 1:
+            subprocess.run([FRAMEINFO, "clear-calendar"], capture_output=True, timeout=60)
+
+    # ---- remote access
+    def do_remote(self):
+        ip = output(["tailscale", "ip", "-4"])
+        ip = ip.splitlines()[0] if ip else ""
+        rdp_on = output(["systemctl", "--user", "is-active", KRDP_UNIT]) == "active"
+        items = ["Tailscale remote access: " + (f"on ({ip})" if ip else "set up"),
+                 "Remote desktop from your PC: " + ("on" if rdp_on else "set up")]
+        if rdp_on:
+            items.append("How to connect from your PC")
+            items.append("Turn remote desktop off")
+        c = self.pick("Remote Access", items, "Tailscale lets your own devices reach CouchOS from "
+                      "anywhere. Remote desktop then lets you see and control this desktop from your "
+                      "PC, to fix things without the couch.", width=760)
+        if c == 0:
+            run([ACTION, "remote"])
+        elif c == 1:
+            self.remote_desktop_setup(ip)
+        elif c == 2:
+            self.remote_desktop_howto(ip)
+        elif c == 3:
+            subprocess.run(["systemctl", "--user", "disable", "--now", KRDP_UNIT], capture_output=True)
+            self.tell("Remote desktop is off.")
+
+    def remote_desktop_setup(self, ip):
+        if not ip:
+            self.tell("Set up Tailscale remote access first (the item above). Remote desktop only "
+                      "accepts connections over Tailscale.")
+            return
+        # don't ask the person at the TV to approve each connection
+        subprocess.run(["flatpak", "permission-set", "kde-authorized", "remote-desktop",
+                        "org.kde.krdpserver", "yes"], capture_output=True)
+        self.tell("The Remote Desktop settings open next:\n\n1.  Turn on Enable RDP server and "
+                  "Autostart\n2.  Add a user and a password (just for remote desktop)\n3.  Close the "
+                  "window, then come back here for how to connect.")
+        run(["systemsettings", "kcm_krdpserver"])
+
+    def remote_desktop_howto(self, ip):
+        self.tell("From your Windows PC (signed in to the same Tailscale account):\n\n"
+                  "1.  Open Remote Desktop Connection\n"
+                  f"2.  Computer:  {ip or 'this PC’s Tailscale address'}\n"
+                  "3.  Sign in with the remote desktop user and password you set\n\n"
+                  "Big Picture keeps running; you see the same screen as the TV.")
+
     # ---- controllers
     def do_controllers(self):
         paired = self.json_out([BT, "paired"]) or []
@@ -1020,8 +1214,11 @@ class Center(QWidget):
         for d in paired:
             items.append(f"{d['name']}" + ("  (connected)" if d["connected"] else ""))
         items.append("Bluetooth settings (headphones and other devices)")
-        c = self.pick("Controllers", items, "Wired and USB-receiver controllers work as soon as "
-                      "they're plugged in. Bluetooth ones need pairing once.", width=760)
+        bats = self.json_out([PADBATTERY, "list"]) or []
+        note = ("Batteries:  " + "   ·   ".join(f"{b['name']} {b['text']}" for b in bats) + "\n\n") if bats else ""
+        note += ("Wired and USB-receiver controllers work as soon as they're plugged in. "
+                 "Bluetooth ones need pairing once.")
+        c = self.pick("Controllers", items, note, width=760)
         if c is None:
             return
         if c == 0:

@@ -7,6 +7,7 @@ your phone with KDE Connect, or copy them in. Any controller button, key,
 click or mouse move closes it. It also starts by itself when the TV has been
 idle (couch-os photoframe auto on|off), and stops after 2 hours.
 """
+import json
 import os
 import random
 import subprocess
@@ -29,6 +30,10 @@ SLIDE_SECONDS = 10
 FADE_SECONDS = 1.5
 MAX_HOURS = 2
 GRACE_SECONDS = 1.5          # ignore input right after opening
+FRAMEINFO = "/usr/libexec/couch-os-frameinfo"
+INFO_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"),
+                          "couch-os", "frame-info.json")
+INFO_REFRESH_MINUTES = 20
 
 
 def find_photos(folder=FOLDER):
@@ -91,10 +96,53 @@ class Frame(QWidget):
         self.previous = None
         self.shown_at = time.monotonic()
         self.opened_at = time.monotonic()
+        self.info = self.read_info()
+        threading.Thread(target=self.info_loop, daemon=True).start()
         self.next_photo()
         tick = QTimer(self)
         tick.timeout.connect(self.on_tick)
         tick.start(40)                       # ~25 fps for fades and slow zoom
+
+    # ---- weather and events (set up in Control Center -> Console Settings)
+    def read_info(self):
+        try:
+            with open(INFO_CACHE) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return {}
+
+    def info_loop(self):
+        while True:
+            try:
+                subprocess.run([FRAMEINFO, "refresh"], timeout=90,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            self.info = self.read_info()
+            time.sleep(INFO_REFRESH_MINUTES * 60)
+
+    def draw_info(self, p, s):
+        wx, events = self.info.get("weather"), self.info.get("events") or []
+        lines = []      # (text, size, weight)
+        if wx:
+            lines.append((f"{wx['temp']}°  {wx['text']}".strip(), 44, QFont.Weight.DemiBold))
+            lines.append((f"{wx['place'].split(',')[0]}   H {wx['high']}°   L {wx['low']}°", 20, QFont.Weight.Normal))
+        if events:
+            lines.append(("", 12, QFont.Weight.Normal))
+            for e in events:
+                lines.append((f"{e['when']}   {e['title']}", 21, QFont.Weight.Normal))
+        if not lines:
+            return
+        x, y = 60 * s, self.height() - 52 * s          # bottom-left, growing upwards
+        for text, size, weight in reversed(lines):
+            font = QFont(self.family, max(8, int(size * s)), weight)
+            p.setFont(font)
+            h = p.fontMetrics().height()
+            for dx, col in ((2, QColor(0, 0, 0, 160)), (0, QColor(255, 255, 255, 235))):
+                p.setPen(col)
+                p.drawText(QRectF(x + dx, y - h + dx, self.width() * 0.55, h),
+                           Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, text)
+            y -= h + 2 * s
 
     def load(self, path):
         pix = QPixmap(path)
@@ -165,6 +213,7 @@ class Frame(QWidget):
             p.setFont(QFont(self.family, int(22 * s)))
             p.drawText(QRectF(0, 0, self.width() - 64 * s + dx, self.height() - 52 * s + dx),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, date)
+        self.draw_info(p, s)
         p.end()
 
     # ---- any input closes it (after a short grace period)

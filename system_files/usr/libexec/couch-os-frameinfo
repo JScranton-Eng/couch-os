@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """CouchOS photo frame extras: today's weather and the next family events.
 
-  couch-os-frameinfo set-city "Worcester, MA"   look the place up and save it
+  couch-os-frameinfo set-city "Boston, MA"   look the place up and save it
   couch-os-frameinfo set-calendar URL           a calendar's private iCal (.ics) link
   couch-os-frameinfo set-units F|C
   couch-os-frameinfo clear-city | clear-calendar
@@ -75,7 +75,7 @@ def get(url, timeout=15):
 def set_city(text):
     parts = [p.strip() for p in text.split(",") if p.strip()]
     if not parts:
-        return "Type a town, e.g. Worcester, MA"
+        return "Type a town, e.g. Boston, MA"
     name, region = parts[0], (parts[1] if len(parts) > 1 else "")
     region_full = STATES.get(region.upper(), region)
     q = urllib.parse.urlencode({"name": name, "count": 10, "language": "en", "format": "json"})

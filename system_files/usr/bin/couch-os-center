@@ -1130,7 +1130,7 @@ class Center(QWidget):
         k = self.pick("Photo frame weather", opts, "Shows today's weather in the corner of the photo "
                       "frame (from Open-Meteo, free, no account).", width=640)
         if k == 0:
-            town = self.enter_text("Which town? For example: Worcester, MA\n\nType with a keyboard, the "
+            town = self.enter_text("Which town? For example: Boston, MA\n\nType with a keyboard, the "
                                    "Steam keyboard (Steam + X), or your phone (KDE Connect → Remote input).",
                                    fi.get("city", ""), "Town, State")
             if town:

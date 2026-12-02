@@ -2,9 +2,11 @@
 """CouchOS controller lock: a button-code lock screen at startup and after sleep.
 
   couch-os-padlock daemon     user service: locks at login and before sleep, when turned on
-  couch-os-padlock set        choose a new code (asks for the current one first, if any)
-  couch-os-padlock on         turn the lock on (needs a code; runs "set" if there isn't one)
-  couch-os-padlock off        turn it off (asks for the code)
+  couch-os-padlock on         turn the lock on: create a code, then enter it again to confirm
+  couch-os-padlock off        turn it off (asks for the code, then forgets it)
+  couch-os-padlock set        change the code while it's on (asks for the current one first)
+
+Off until you turn it on in the Control Center.
   couch-os-padlock status     JSON {"enabled": bool, "has_code": bool}
   couch-os-padlock lock       lock now (for testing; needs the daemon running)
 
@@ -496,31 +498,29 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "status"
     cfg = load()
     if cmd == "status":
-        print(json.dumps({"enabled": bool(cfg.get("enabled") and cfg.get("hash")), "has_code": bool(cfg.get("hash"))}))
+        print(json.dumps({"enabled": bool(cfg.get("enabled") and cfg.get("hash"))}))
         return 0
     if cmd == "lock":
         open(LOCK_NOW, "w").close()
         return 0
-    if cmd == "set":
-        if cfg.get("hash") and not run_screen("verify"):
-            return 1
+    if cmd == "on":
+        # always a fresh code, typed twice; nothing changes unless both match
         if not run_screen("new"):
             return 1
         cfg = load()
         cfg["enabled"] = True
         save(cfg)
         return 0
-    if cmd == "on":
-        if not cfg.get("hash"):
-            return main([argv[0], "set"])
-        cfg["enabled"] = True
-        save(cfg)
+    if cmd == "set":
+        if not (cfg.get("enabled") and cfg.get("hash")):
+            return main([argv[0], "on"])
+        if not run_screen("verify") or not run_screen("new"):
+            return 1
         return 0
     if cmd == "off":
-        if cfg.get("hash") and not run_screen("verify"):
+        if cfg.get("enabled") and cfg.get("hash") and not run_screen("verify"):
             return 1
-        cfg["enabled"] = False
-        save(cfg)
+        save({"enabled": False})      # forget the code; turning it on again asks for a new one
         return 0
     if cmd == "daemon":
         app = QApplication(argv)

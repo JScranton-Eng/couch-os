@@ -1236,7 +1236,7 @@ class Center(QWidget):
                       f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
             lock = self.json_out([PADLOCK, "status"]) or {}
             items.append(f"Controller lock at startup and wake:  {'On' if lock.get('enabled') else 'Off'}")
-            if lock.get("has_code"):
+            if lock.get("enabled"):
                 items.append("Change the controller code")
             c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
             if c is None:
@@ -1274,13 +1274,14 @@ class Center(QWidget):
 
     def padlock(self, action, lock):
         """Controller lock: turning it off or changing the code needs the current code."""
-        if action == "on" and not lock.get("has_code") and not self.ask(
+        if action == "on" and not self.ask(
                 "The controller lock asks for a button code when CouchOS starts and when it wakes "
-                "from sleep. Handy when the kids are around.\n\nChoose the code on the next "
-                "screen: 4 to 8 presses of the D-pad, A, B, X, Y, LB or RB.\nForgot it later? "
-                "Hold Select for 5 seconds and type your account password.", yes="Choose a code"):
+                "from sleep. Handy when the kids are around.\n\nNext: create a code (4 to 8 presses "
+                "of the D-pad, A, B, X, Y, LB or RB, then Start), then enter it again to confirm.\n"
+                "Forgot it later? Hold Select for 5 seconds and type your account password.",
+                yes="Create a code"):
             return
-        text = {"on": "Turning the controller lock on...", "off": "Enter the code on the TV to turn it off...",
+        text = {"on": "Create your code on the TV...", "off": "Enter the code on the TV to turn it off...",
                 "set": "Follow the screen on the TV..."}[action]
         r = self.busy(text, lambda: subprocess.run([PADLOCK, action], capture_output=True, timeout=600))
         if r is not None and r.returncode == 0:

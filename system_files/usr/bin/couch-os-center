@@ -1046,7 +1046,7 @@ class Center(QWidget):
         wake = not os.path.exists(WAKE_OFF)
         tv = self.tv_conf()
         items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}",
-                 f"TV power:  on with CouchOS (HDMI {tv.get('hdmi', 1)})" if tv else "TV power:  set up"]
+                 f"TV power and inputs:  CouchOS on HDMI {tv.get('hdmi', 1)}" if tv else "TV power and inputs:  set up"]
         note = ("Sleep keeps everything where it is and uses very little power. Wake it with the "
                 "power button, from your phone, or with a controller button when Wake with "
                 "controller is on (works with USB receivers and Bluetooth; some pads can't).")
@@ -1081,23 +1081,44 @@ class Center(QWidget):
             self.tv_setup()
             return
         name = tv.get("model") or "TV"
-        items = [f"Turn the TV off when CouchOS sleeps or shuts down:  {'On' if tv.get('off_with_pc') else 'Off'}",
+        pad_on = tv.get("controller_switch", True)
+        items = ["Switch the TV to CouchOS now", "Switch the TV to Fire TV home",
+                 "Switch the TV to another input",
+                 f"Switch to CouchOS when a controller turns on:  {'On' if pad_on else 'Off'}",
+                 f"Turn the TV off when CouchOS sleeps or shuts down:  {'On' if tv.get('off_with_pc') else 'Off'}",
                  f"CouchOS is on input:  HDMI {tv.get('hdmi', 1)}",
-                 "Test: turn the TV on now", "Set up again", "Forget this TV"]
-        c = self.pick(f"TV power: {name}", items, "The TV turns on and switches to CouchOS when "
-                      "CouchOS starts or wakes from sleep.", width=860)
+                 "Set up again", "Forget this TV"]
+        c = self.pick(f"TV: {name}", items, "The TV turns on and switches to CouchOS when CouchOS "
+                      "starts or wakes, and when you turn on a controller. Your phone's KDE Connect "
+                      "buttons can switch it too.", width=900)
         if c == 0:
-            self.admin_sync("Saving...", "tv-set", "off-with-pc", "off" if tv.get("off_with_pc") else "on")
+            self.tv_input("couchos")
         elif c == 1:
-            self.tv_pick_input(tv)
+            self.tv_input("home")
         elif c == 2:
-            ok, _, err = self.admin_sync("Turning the TV on (up to a minute)...", "tv-on")
-            if not ok and err:
-                self.tell(err)
+            k = self.pick("Switch the TV to", [f"HDMI {n}" for n in range(1, 5)],
+                          "Come back with a controller (turn it on), your phone, or the TV remote.", width=560)
+            if k is not None:
+                self.tv_input(f"hdmi{k + 1}")
         elif c == 3:
+            self.admin_sync("Saving...", "tv-set", "controller-switch", "off" if pad_on else "on")
+        elif c == 4:
+            self.admin_sync("Saving...", "tv-set", "off-with-pc", "off" if tv.get("off_with_pc") else "on")
+        elif c == 5:
+            self.tv_pick_input(tv)
+        elif c == 6:
             self.tv_setup()
-        elif c == 4 and self.ask(f"Forget {name}? CouchOS will stop turning it on.", yes="Forget"):
+        elif c == 7 and self.ask(f"Forget {name}? CouchOS will stop turning it on.", yes="Forget"):
             self.admin_sync("Forgetting...", "tv-forget")
+
+    def tv_input(self, where):
+        """Switch the TV's input; no password (polkit allows just these units)."""
+        r = self.busy("Switching the TV...", lambda: subprocess.run(
+            ["systemctl", "start", f"couch-os-tv-input@{where}.service"],
+            capture_output=True, text=True, timeout=90))
+        if r is None or r.returncode != 0:
+            self.tell("Couldn't reach the TV. Check it's plugged in and ADB debugging is still on "
+                      "(Fire TV Settings → My Fire TV → Developer Options).")
 
     def tv_pick_input(self, tv):
         k = self.pick("Which input is CouchOS on?", [f"HDMI {n}" for n in range(1, 5)],

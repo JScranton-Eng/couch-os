@@ -1,0 +1,10 @@
+// CouchOS: the person at the TV (or their phone, via KDE Connect) may switch the TV's
+// input without a password. Only these exact units, only "start", only local active sessions.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("verb") == "start" &&
+        /^couch-os-tv-input@(couchos|home|hdmi[1-4])\.service$/.test(action.lookup("unit") || "") &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

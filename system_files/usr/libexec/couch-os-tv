@@ -6,10 +6,13 @@ Root only (Control Center asks for your password; boot/wake/shutdown run it them
   couch-os-tv discover         JSON list of TVs on the network with ADB debugging on
   couch-os-tv setup IP         connect (approve "Always allow" on the TV) and save it
   couch-os-tv on               wake the TV and switch to CouchOS's HDMI input
+  couch-os-tv input WHERE      couchos | home (Fire TV home) | hdmi1..hdmi4 | controller
+                               (controller = couchos, if that option is on; ignores repeats)
   couch-os-tv off              put the TV to sleep
   couch-os-tv off-if-enabled   off, only if "turn off with CouchOS" is on (not on restart)
   couch-os-tv set off-with-pc on|off
   couch-os-tv set hdmi 1-4
+  couch-os-tv set controller-switch on|off
   couch-os-tv status           JSON settings
   couch-os-tv forget
 """
@@ -27,6 +30,8 @@ CONF = os.environ.get("COUCHOS_TV_CONF", "/etc/couch-os/tv.json")
 PORT = 5555
 KEY_WAKEUP, KEY_SLEEP = 224, 223
 KEY_HDMI = {1: 243, 2: 244, 3: 245, 4: 246}   # KEYCODE_TV_INPUT_HDMI_1..4
+KEY_HOME = 3
+LAST_SWITCH = os.environ.get("COUCHOS_TV_LAST", "/run/couch-os/tv-last-switch")
 
 
 def adb(*args, timeout=15):
@@ -170,6 +175,63 @@ def on(wait=60):
     return 1
 
 
+def uptime():
+    try:
+        with open("/proc/uptime") as fh:
+            return float(fh.read().split()[0])
+    except (OSError, ValueError):
+        return 1e9
+
+
+def recently_switched(seconds):
+    try:
+        return time.time() - os.path.getmtime(LAST_SWITCH) < seconds
+    except OSError:
+        return False
+
+
+def mark_switched():
+    try:
+        os.makedirs(os.path.dirname(LAST_SWITCH), exist_ok=True)
+        with open(LAST_SWITCH, "w"):
+            pass
+    except OSError:
+        pass
+
+
+def switch(where):
+    conf = load()
+    if not conf:
+        print("No TV set up yet: Control Center → Power → TV power.", file=sys.stderr)
+        return 1
+    if where == "controller":
+        # a controller turned on: only if the option is on, not right after boot (the TV is
+        # switched then anyway) and not again within 30 s (pads reconnecting, several pads)
+        if not conf.get("controller_switch", True) or uptime() < 120 or recently_switched(30):
+            return 0
+        where = "couchos"
+    if where == "couchos":
+        mark_switched()
+        return on(wait=30)
+    serial = target(conf)
+    if not connect(serial):
+        print("Couldn't reach the TV. Is it on, with ADB debugging still on?", file=sys.stderr)
+        return 1
+    if where == "home":
+        adb("-s", serial, "shell", "input", "keyevent", str(KEY_HOME))
+        print("TV on Fire TV home.")
+        return 0
+    m = re.fullmatch(r"hdmi([1-4])", where)
+    if not m:
+        print(__doc__, file=sys.stderr)
+        return 2
+    adb("-s", serial, "shell", "input", "keyevent", str(KEY_WAKEUP))
+    adb("-s", serial, "shell", "input", "keyevent", str(KEY_HDMI[int(m.group(1))]))
+    mark_switched()
+    print(f"TV on HDMI {m.group(1)}.")
+    return 0
+
+
 def off():
     conf = load()
     if conf and connect(target(conf)):
@@ -197,6 +259,8 @@ def main(argv):
         return on()
     elif cmd == "off":
         return off()
+    elif cmd == "input" and len(argv) > 2:
+        return switch(argv[2])
     elif cmd == "off-if-enabled":
         conf = load()
         if conf and conf.get("off_with_pc") and not restarting():
@@ -207,6 +271,8 @@ def main(argv):
             conf["off_with_pc"] = argv[3] == "on"
         elif argv[2] == "hdmi" and argv[3] in ("1", "2", "3", "4"):
             conf["hdmi"] = int(argv[3])
+        elif argv[2] == "controller-switch" and argv[3] in ("on", "off"):
+            conf["controller_switch"] = argv[3] == "on"
         else:
             print(__doc__, file=sys.stderr)
             return 2

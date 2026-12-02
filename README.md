@@ -139,7 +139,8 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Netflix, Disney+, Prime Video, Hulu, Crunchyroll, Twitch, Xbox Cloud Gaming, GeForce NOW | **Couch apps** tiles (Library → Non-Steam). They open full-screen; close with Steam button → Exit game |
 | Update, Wi-Fi, remote access, ProtonUp-Qt | **Control Center** (Select + Start, or its Steam tile). Steam keeps two system tiles: Control Center and Family Settings |
 | Sleep, restart, shut down | Control Center → **Power**. **Wake with controller** (on by default) lets a controller button wake CouchOS from sleep: works with USB receivers and Bluetooth adapters; some pads can't. Wake from your phone via Moonlight works too |
-| TV turns on with CouchOS | Control Center → **Power** → **TV power** (Fire TV and other Android TV sets). One-time: on the TV, Settings → My Fire TV → Developer Options → **ADB debugging** on, then Search and choose **Always allow** on the TV. The TV then turns on and switches to CouchOS's HDMI input whenever CouchOS starts or wakes; optionally it turns off when CouchOS sleeps or shuts down (not on restart). The graphics card has no HDMI-CEC, so this works over the network instead |
+| TV turns on with CouchOS | Control Center → **Power** → **TV power and inputs** (Fire TV and other Android TV sets). One-time: on the TV, Settings → My Fire TV → Developer Options → **ADB debugging** on, then Search and choose **Always allow** on the TV. The TV then turns on and switches to CouchOS's HDMI input whenever CouchOS starts or wakes; optionally it turns off when CouchOS sleeps or shuts down (not on restart). The graphics card has no HDMI-CEC, so this works over the network instead |
+| TV input switching | Turning on (or plugging in) a controller switches the TV to CouchOS (turn off on the same page). **Power → TV power and inputs** can also switch the TV to CouchOS, to Fire TV home, or to another HDMI input, and the phone buttons include *TV: show CouchOS* and *TV: Fire TV home*. No password: a polkit rule allows only these switches |
 | Controller batteries | Shown at the top of Control Center → **Controllers**; an on-screen warning appears when a pad drops to 15% (again only after it's charged) |
 | Photo frame weather and calendar | Control Center → **Console Settings** → Photo frame weather (type your town, e.g. Boston, MA; °F or °C) and Photo frame calendar (paste a calendar's private iCal link, e.g. Google Calendar → Settings → your calendar → Secret address in iCal format). Weather from Open-Meteo, no account |
 | Remote desktop help | Control Center → **Remote Access** → Remote desktop from your PC: turn on the RDP server and add a remote desktop user, then on your PC use Remote Desktop Connection to CouchOS's Tailscale address. Only Tailscale addresses can connect |
@@ -238,7 +239,8 @@ system_files/                      Files copied into the OS
   usr/libexec/couch-os-bt                Controller pairing (bluetoothctl)
   usr/libexec/couch-os-wake              Wake from sleep with controllers (udev rule + boot service)
   usr/libexec/couch-os-phonebuttons      CouchOS buttons for KDE Connect phones (Run command)
-  usr/libexec/couch-os-tv                TV power over the network (adb + Wake-on-LAN), sleep hook and services
+  usr/libexec/couch-os-tv                TV power and inputs over the network (adb + Wake-on-LAN), sleep hook,
+                                         services, controller udev rule, polkit rule for input switching
   usr/libexec/couch-os-frameinfo         Photo frame weather (Open-Meteo) and calendar (iCal)
   usr/libexec/couch-os-padbattery        Controller battery levels and low-battery warning (user service)
   usr/share/couch-os/release, whats-new  Version number and release notes shown after updates

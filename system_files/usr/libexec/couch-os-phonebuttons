@@ -32,6 +32,8 @@ BUTTONS = [
     ("sleep", "09 Sleep", "systemctl suspend"),
     ("restart", "10 Restart", "systemctl reboot"),
     ("poweroff", "11 Shut down", "systemctl poweroff"),
+    ("tvcouchos", "12 TV: show CouchOS", "systemctl start --no-block couch-os-tv-input@couchos.service"),
+    ("tvhome", "13 TV: Fire TV home", "systemctl start --no-block couch-os-tv-input@home.service"),
 ]
 PREFIX = "couchos-"
 

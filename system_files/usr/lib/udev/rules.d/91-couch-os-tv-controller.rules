@@ -1,0 +1,5 @@
+# CouchOS: when a real controller connects or is plugged in, switch the TV to CouchOS.
+# Steam's virtual pads (under /devices/virtual) are ignored. The script ignores boot,
+# repeats within 30 s, and does nothing if no TV is set up or the option is off.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="js[0-9]*", DEVPATH!="/devices/virtual/*", \
+    RUN+="/usr/bin/systemctl start --no-block couch-os-tv-input@controller.service"

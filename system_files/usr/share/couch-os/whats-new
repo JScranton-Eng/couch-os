@@ -14,6 +14,7 @@
 - Big Picture reopens by itself if Steam crashes or closes.
 - On-screen alerts for heat, low storage and failing drives; a monthly automatic clean-up.
 - Guest Wi-Fi QR code on the TV (Wi-Fi tile).
+- Turn on a controller and the TV switches to CouchOS. Power → TV power and inputs, and your phone, can switch the TV to Fire TV home or another input.
 ## 17
 - Control Center fits 1920×1080 at 150%, BIOS Settings page, Raspberry Pi Imager.
 ## 16

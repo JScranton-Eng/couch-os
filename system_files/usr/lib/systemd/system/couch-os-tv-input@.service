@@ -1,0 +1,7 @@
+[Unit]
+Description=CouchOS: switch the TV input (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/couch-os-tv input %i

@@ -34,10 +34,12 @@ case "${1:-}" in
         ;;
     wake-on)
         rm -f /etc/couch-os/wake-off
+        /usr/libexec/couch-os-bt fix >/dev/null 2>&1    # Bluetooth controllers too
         exec /usr/libexec/couch-os-wake apply
         ;;
     wake-off)
         mkdir -p /etc/couch-os && touch /etc/couch-os/wake-off
+        /usr/libexec/couch-os-bt fix >/dev/null 2>&1
         exec /usr/libexec/couch-os-wake apply
         ;;
     tv-discover)

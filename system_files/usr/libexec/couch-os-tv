@@ -32,6 +32,7 @@ KEY_WAKEUP, KEY_SLEEP = 224, 223
 KEY_HDMI = {1: 243, 2: 244, 3: 245, 4: 246}   # KEYCODE_TV_INPUT_HDMI_1..4
 KEY_HOME = 3
 LAST_SWITCH = os.environ.get("COUCHOS_TV_LAST", "/run/couch-os/tv-last-switch")
+LAST_WAKE = os.environ.get("COUCHOS_TV_WAKE_LOG", "/var/lib/couch-os/tv-wake.json")
 
 
 def adb(*args, timeout=15):
@@ -72,17 +73,46 @@ def connect(serial):
 
 
 def wol(mac):
+    """Wake-on-LAN magic packet: the only thing a TV that's fully off (and off the
+    network) can hear. Sent to every local network's broadcast address too, since
+    some routers and TVs ignore the general one."""
     if not mac:
         return
     raw = bytes.fromhex(mac.replace(":", "").replace("-", ""))
     packet = b"\xff" * 6 + raw * 16
+    targets = ["255.255.255.255"] + [str(n.broadcast_address) for n in local_networks()]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for port in (9, 7):
-            try:
-                s.sendto(packet, ("255.255.255.255", port))
-            except OSError:
-                pass
+        for addr in dict.fromkeys(targets):
+            for port in (9, 7):
+                try:
+                    s.sendto(packet, (addr, port))
+                except OSError:
+                    pass
+
+
+def find_moved(conf):
+    """The TV got a new address from the router (common after it's been off a while):
+    find the device with its network card's address and remember the new one."""
+    if not conf.get("mac"):
+        return None
+    for tv in discover():
+        if tv["mac"].lower() == conf["mac"].lower() and tv["ip"] != conf["ip"]:
+            conf["ip"] = tv["ip"]
+            save(conf)
+            return tv["ip"]
+    return None
+
+
+def log_wake(result, seconds, how=""):
+    try:
+        os.makedirs(os.path.dirname(LAST_WAKE), exist_ok=True)
+        with open(LAST_WAKE + ".tmp", "w") as fh:
+            json.dump({"time": int(time.time()), "result": result, "seconds": round(seconds), "how": how}, fh)
+        os.chmod(LAST_WAKE + ".tmp", 0o644)
+        os.replace(LAST_WAKE + ".tmp", LAST_WAKE)
+    except OSError:
+        pass
 
 
 def mac_of(ip):
@@ -159,18 +189,26 @@ def on(wait=60):
     if not conf:
         return 0
     serial = target(conf)
-    deadline = time.time() + wait
+    start = time.time()
+    deadline, looked = start + wait, False
     while time.time() < deadline:
-        wol(conf.get("mac"))
+        wol(conf.get("mac"))        # repeated: right after wake the network may still be coming up
         if connect(serial):
             adb("-s", serial, "shell", "input", "keyevent", str(KEY_WAKEUP))
             time.sleep(3)
             key = KEY_HDMI.get(int(conf.get("hdmi", 1)))
             if key:
                 adb("-s", serial, "shell", "input", "keyevent", str(key))
+            log_wake("on", time.time() - start, "address changed" if looked else "")
             print("TV on.")
             return 0
+        if not looked and time.time() - start > 20:
+            looked = True
+            if find_moved(conf):
+                serial = target(conf)
+                continue
         time.sleep(3)
+    log_wake("unreachable", time.time() - start)
     print("Couldn't reach the TV. Is it plugged in, with ADB debugging still on?", file=sys.stderr)
     return 1
 

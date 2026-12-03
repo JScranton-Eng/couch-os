@@ -146,6 +146,7 @@ If you'd rather have a one-step CouchOS installer (handy for a second box), go t
 | Remote desktop help | Control Center → **Remote Access** → Remote desktop from your PC: turn on the RDP server and add a remote desktop user, then on your PC use Remote Desktop Connection to CouchOS's Tailscale address. Only Tailscale addresses can connect |
 | Big Picture watchdog | In console mode, if Steam crashes or closes, Big Picture reopens by itself (after 3 crashes in 10 minutes it stops and asks for a support report). Off: Console Settings → Reopen Big Picture if Steam closes |
 | Health alerts and monthly clean-up | On-screen warnings for CPU/GPU heat (3 minutes at 90 °C), less than 20 GB free, or a failing drive (checked daily). Once a month CouchOS clears shader caches of uninstalled games, thumbnails, unused app parts and old logs (Trash is never emptied). Both switch off in Health & Storage |
+| Controller wake and reconnect | Wake with controller (Power) enables wake through the whole USB chain (controller, hubs, USB 2 and 3 controllers) and re-applies it before each sleep. Paired Bluetooth controllers are trusted automatically (so they reconnect on their own) and marked as allowed to wake the PC; Bluetooth is set for fast reconnects and re-pairing without on-screen confirmation. **Power → Which controllers can wake CouchOS?** shows what each controller supports |
 | Controller lock | Off until you switch it on: **Console Settings → Controller lock at startup and wake**. Switching it on asks you to create a button code (4-8 presses of the D-pad, A, B, X, Y, LB, RB) and enter it again to confirm; then CouchOS asks for it when it starts and when it wakes from sleep. Switching it off needs the code and forgets it (switching on again asks for a new one). Forgot it? Hold Select for 5 seconds and type your account password. Meant to keep kids out, not as security against someone with a keyboard |
 | Guest Wi-Fi | Control Center → **Wi-Fi** → Show guest Wi-Fi QR code: guests point their phone camera at the TV to join. Choose the network guests see (e.g. your router's guest network) on the same page |
 | What's new | After an update, a notification says so; the Control Center shows the changes the next time you open it. Any time: **Help & What's New** |
@@ -247,6 +248,7 @@ system_files/                      Files copied into the OS
   usr/share/couch-os/release, whats-new  Version number and release notes shown after updates
   usr/libexec/couch-os-steamwatch        Big Picture watchdog (user service)
   usr/libexec/couch-os-healthwatch       Heat, storage and drive alerts (user service); drive check timer
+  build_files/bluetooth-settings.py      Bluetooth settings for controllers (fast reconnect, re-pairing)
   usr/libexec/couch-os-padlock          Controller lock screen (user service) and its KWin keep-on-top script
   usr/libexec/couch-os-guestwifi         Guest Wi-Fi details and QR code
   usr/libexec/couch-os-erase             Drive Eraser (never offers the system drive)

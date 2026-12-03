@@ -37,6 +37,7 @@ chmod 0755 \
     /usr/libexec/couch-os-healthwatch \
     /usr/libexec/couch-os-guestwifi \
     /usr/libexec/couch-os-padlock \
+    /usr/lib/systemd/system-sleep/couch-os-wake \
     /usr/lib/systemd/system-sleep/couch-os-tv
 
 ### 2. Branding: show "CouchOS" in system info while keeping Bazzite's IDs,
@@ -69,6 +70,8 @@ python3 -m pip install --no-cache-dir --no-deps --require-hashes --only-binary=:
     --target /usr/lib/couch-os/python -r /ctx/calendar-requirements.txt
 rm -rf /usr/lib/couch-os/python/bin
 PYTHONPATH=/usr/lib/couch-os/python python3 -c "import recurring_ical_events, x_wr_timezone, icalendar"
+# Bluetooth: controllers reconnect (and re-pair) on their own
+python3 /ctx/bluetooth-settings.py /etc/bluetooth/main.conf
 # Remote desktop help (Plasma's RDP server)
 dnf5 install -y --skip-unavailable krdp
 # Guest Wi-Fi QR code on the TV
@@ -194,6 +197,8 @@ systemctl enable couch-os-wake.service
 systemctl enable couch-os-tv-on.service couch-os-tv-off.service
 # Daily drive health check (for alerts) and monthly system clean-up
 systemctl enable couch-os-drivecheck.timer couch-os-autoclean-system.timer
+# Paired controllers: trusted (so they reconnect by themselves) and allowed to wake the PC
+systemctl enable couch-os-btfix.service
 # Adds the CouchOS app, Couch app and system tiles to the Steam library (per user, at login)
 systemctl --global enable couch-os-steam-library.service couch-os-phonebuttons.service couch-os-phonebuttons.path
 # Controller shortcut: hold Select + Start to switch Big Picture <-> desktop

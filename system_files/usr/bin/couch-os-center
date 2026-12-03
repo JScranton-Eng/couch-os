@@ -42,6 +42,8 @@ HEALTH = "/usr/libexec/couch-os-health"
 SOUND = "/usr/libexec/couch-os-sound"
 BT = "/usr/libexec/couch-os-bt"
 WAKE_OFF = "/etc/couch-os/wake-off"
+TV_WAKE_LOG = "/var/lib/couch-os/tv-wake.json"
+WAKE_TOOL = "/usr/libexec/couch-os-wake"
 TV_CONF = "/etc/couch-os/tv.json"
 FRAMEINFO = "/usr/libexec/couch-os-frameinfo"
 FRAME_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
@@ -1100,7 +1102,8 @@ class Center(QWidget):
         wake = not os.path.exists(WAKE_OFF)
         tv = self.tv_conf()
         items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}",
-                 f"TV power and inputs:  CouchOS on HDMI {tv.get('hdmi', 1)}" if tv else "TV power and inputs:  set up"]
+                 f"TV power and inputs:  CouchOS on HDMI {tv.get('hdmi', 1)}" if tv else "TV power and inputs:  set up",
+                 "Which controllers can wake CouchOS?"]
         note = ("Sleep keeps everything where it is and uses very little power. Wake it with the "
                 "power button, from your phone, or with a controller button when Wake with "
                 "controller is on (works with USB receivers and Bluetooth; some pads can't).")
@@ -1113,6 +1116,8 @@ class Center(QWidget):
             self.do_shutdown()
         elif c == 4:
             self.do_tv()
+        elif c == 5:
+            self.wake_check()
         elif c == 3:
             ok, _, err = self.admin_sync("Waiting for your password...", "wake-off" if wake else "wake-on")
             if ok:
@@ -1120,6 +1125,22 @@ class Center(QWidget):
                           "Controllers won't wake CouchOS from sleep any more.")
             elif err:
                 self.tell(f"That didn't work: {err}")
+
+    def wake_check(self):
+        try:
+            out = subprocess.run([WAKE_TOOL, "status"], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        pads = self.json_out([BT, "paired"]) or []
+        bt = [f"  {d['name']}  " + ("can wake the PC" if d.get("wake") else "not set to wake yet: connect it "
+              "once, then it's set up automatically") for d in pads if d.get("controller")]
+        self.tell((out.strip() or "Couldn't check the USB devices.") +
+                  ("\n\nBluetooth controllers:\n" + "\n".join(bt) if bt else "") +
+                  "\n\nPlugged-in controllers: press the Xbox (guide) button to wake. A controller that "
+                  "can't wake the PC itself can't be fixed in software.\nBluetooth: waking also needs "
+                  "your Bluetooth adapter to keep listening during sleep; many do, some don't.\n"
+                  "Nothing wakes it? In BIOS Settings, apply the recommended settings (Deep power "
+                  "saving off).")
 
     # ---- TV power (Fire TV / Android TV over the network)
     def tv_conf(self):
@@ -1142,9 +1163,22 @@ class Center(QWidget):
                  f"Turn the TV off when CouchOS sleeps or shuts down:  {'On' if tv.get('off_with_pc') else 'Off'}",
                  f"CouchOS is on input:  HDMI {tv.get('hdmi', 1)}",
                  "Set up again", "Forget this TV"]
+        last = self.json_from_file(TV_WAKE_LOG) or {}
+        when = time.strftime("%b %-d, %-I:%M %p", time.localtime(last["time"])) if last.get("time") else ""
+        if last.get("result") == "on":
+            last_line = f"Last wake ({when}): the TV came on after {last.get('seconds', 0)} s."
+        elif last.get("result") == "unreachable":
+            last_line = (f"Last wake ({when}): the TV didn't answer. It may drop off the network when "
+                         "it's off: see Tips.")
+        else:
+            last_line = ""
+        items.append("Tips if the TV doesn't come on")
         c = self.pick(f"TV: {name}", items, "The TV turns on and switches to CouchOS when CouchOS "
                       "starts or wakes, and when you turn on a controller. Your phone's KDE Connect "
-                      "buttons can switch it too.", width=900)
+                      "buttons can switch it too." + (f"\n{last_line}" if last_line else ""), width=900)
+        if c == len(items) - 1:
+            self.tv_tips()
+            return
         if c == 0:
             self.tv_input("couchos")
         elif c == 1:
@@ -1180,11 +1214,27 @@ class Center(QWidget):
         if k is not None:
             self.admin_sync("Saving...", "tv-set", "hdmi", str(k + 1))
 
+    def tv_tips(self):
+        self.tell("If the TV doesn't come on when CouchOS wakes:\n\n"
+                  "•  Fire TV power-on input: on the TV, open Settings from the Home screen → Display & "
+                  "Sounds → Power Controls → Power On → Last Input. Then the TV comes up on CouchOS's HDMI.\n"
+                  "•  Some Fire TV models drop off the network when turned off. "
+                  "CouchOS sends a network wake signal for a minute; it works best if the TV is on a "
+                  "network cable rather than Wi-Fi.\n"
+                  "•  Give the TV a fixed address in your router (DHCP reservation). CouchOS also looks "
+                  "for the TV again if its address changes.\n"
+                  "•  After a TV software update, check ADB debugging is still on.\n"
+                  "•  Still nothing: this graphics card can't send HDMI-CEC power-on (most TVs listen for "
+                  "that), so the network is the only way without extra hardware.")
+
     def tv_setup(self):
-        steps = ("CouchOS can turn your Fire TV on when it starts or wakes. One-time setup on the TV:\n\n"
-                 "1.  Settings → My Fire TV → Developer Options → turn on ADB debugging\n"
-                 "     (No Developer Options? Settings → My Fire TV → highlight About and press OK 7 times.)\n"
-                 "2.  Keep the TV on, then choose Search.")
+        steps = ("CouchOS can turn your Fire TV on when it starts or wakes. One-time setup on the TV\n"
+                 "(open Settings from the Fire TV Home screen):\n\n"
+                 "1.  Settings → Device & Software (or My Fire TV) → About → highlight the TV's name "
+                 "and press OK 7 times, until it says you're a developer.\n"
+                 "2.  Back → Developer Options → turn on ADB debugging.\n"
+                 "3.  Recommended: Settings → Display & Sounds → Power Controls → Power On → Last Input.\n"
+                 "4.  Keep the TV on, then choose Search.")
         if not self.ask(steps, yes="Search"):
             return
         found = self.admin_sync("Looking for your TV on the network...", "tv-discover")
@@ -1469,7 +1519,10 @@ class Center(QWidget):
                "•  Xbox: hold the small pair button on top until the logo flashes fast\n"
                "•  PlayStation: hold Create (Share) + PS until the light flashes\n"
                "•  Switch Pro: hold the sync button on top\n"
-               "•  8BitDo: hold the pair button for 3 seconds")
+               "•  8BitDo: hold the pair button for 3 seconds\n\n"
+               "Pair once: after that, turning the controller on reconnects it. An Xbox controller "
+               "that keeps flashing and never connects needs a firmware update (Xbox Accessories app "
+               "on a Windows PC or an Xbox).")
         if not self.ask(how, yes="Search"):
             return
         found = self.busy("Searching for controllers (15 seconds)...",

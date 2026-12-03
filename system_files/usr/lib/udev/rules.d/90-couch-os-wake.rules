@@ -3,3 +3,7 @@ ACTION=="add", SUBSYSTEM=="input", KERNEL=="js*", RUN+="/usr/libexec/couch-os-wa
 ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci*", RUN+="/usr/libexec/couch-os-wake apply"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2dc8", RUN+="/usr/libexec/couch-os-wake apply"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02fe|02f9|091e", RUN+="/usr/libexec/couch-os-wake apply"
+# A controller connected over Bluetooth (paired here or in Bluetooth settings): trust it so it
+# reconnects by itself next time, and allow it to wake the PC
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="js*", SUBSYSTEMS=="bluetooth", RUN+="/usr/bin/systemctl start --no-block couch-os-btfix.service"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="js*", ENV{ID_BUS}=="bluetooth", RUN+="/usr/bin/systemctl start --no-block couch-os-btfix.service"

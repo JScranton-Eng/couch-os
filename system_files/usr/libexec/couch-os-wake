@@ -19,7 +19,22 @@ usb_parent() {   # nearest USB device above a sysfs path
     done
 }
 
-set_wake() { [[ -n $1 && -w $1/power/wakeup ]] && echo "$2" > "$1/power/wakeup"; }
+set_wake() { [[ -n $1 && -w $1/power/wakeup && -n $(cat "$1/power/wakeup" 2>/dev/null) ]] && echo "$2" > "$1/power/wakeup"; }
+
+usb_chain() {    # a USB device and every hub above it: a wake signal has to pass each one
+    local p=$1
+    while [[ -n $p && $p != / && $p != "$SYS" && $p != "$SYS/devices" ]]; do
+        [[ -f $p/idVendor ]] && echo "$p"
+        p=$(dirname "$p")
+    done
+}
+
+usb_pci() {      # PCI USB controllers (USB 3 xHCI and older USB 2 EHCI): class 0x0c03xx
+    local c
+    for c in "$SYS"/bus/pci/devices/*; do
+        [[ $(cat "$c/class" 2>/dev/null) == 0x0c03* ]] && echo "$c"
+    done
+}
 
 targets() {
     local h j d
@@ -37,19 +52,32 @@ case "${1:-status}" in
     apply)
         targets | sort -u | while read -r d; do set_wake "$d" "$mode"; done
         if [[ $mode == enabled ]]; then
-            for c in "$SYS"/bus/pci/drivers/xhci_hcd/0000:*; do set_wake "$c" enabled; done
-            # USB controllers in the firmware's wake list (toggled by writing the name)
+            # hubs between the pads and the PC, and the USB controllers themselves
+            targets | while read -r d; do usb_chain "$d"; done | sort -u | while read -r d; do set_wake "$d" enabled; done
+            usb_pci | while read -r c; do set_wake "$c" enabled; done
+            # the firmware's wake list: enable entries that are USB controllers
+            # (writing an entry's name toggles it, so only touch disabled ones)
             if [[ -w $ACPI ]]; then
-                for dev in XHC XHC1 EHC1 EHC2; do
-                    grep -qE "^${dev}[[:space:]].*\*disabled" "$ACPI" && echo "$dev" > "$ACPI"
-                done
+                entries=$(tail -n +2 "$ACPI")      # read it all first: each write changes it
+                while read -r name _ state node; do
+                    [[ $state == "*disabled" && $node == pci:* ]] || continue
+                    [[ $(cat "$SYS/bus/pci/devices/${node#pci:}/class" 2>/dev/null) == 0x0c03* ]] || continue
+                    echo "$name" > "$ACPI"
+                done <<< "$entries"
             fi
         fi
         ;;
     status)
         echo "Wake with controller: $([[ $mode == enabled ]] && echo on || echo off)"
+        echo "Sleep type: $(grep -o '\[[a-z0-9]*\]' "$SYS/power/mem_sleep" 2>/dev/null | tr -d '[]')"
         targets | sort -u | while read -r d; do
-            printf '  %-40s %s\n' "$(cat "$d/product" 2>/dev/null || basename "$d")" "$(cat "$d/power/wakeup" 2>/dev/null)"
+            w=$(cat "$d/power/wakeup" 2>/dev/null)
+            case $w in
+                enabled) w="can wake the PC" ;;
+                disabled) w="could wake the PC, but it's turned off" ;;
+                *) w="can't wake the PC (this device doesn't support it)" ;;
+            esac
+            printf '  %-40s %s\n' "$(cat "$d/product" 2>/dev/null || basename "$d")" "$w"
         done
         ;;
     *)

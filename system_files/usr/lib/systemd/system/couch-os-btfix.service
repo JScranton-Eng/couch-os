@@ -1,0 +1,13 @@
+[Unit]
+Description=CouchOS: let paired controllers reconnect on their own and wake the PC
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=oneshot
+# give the adapter a moment to load its paired devices
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/libexec/couch-os-bt fix
+
+[Install]
+WantedBy=bluetooth.target

@@ -1,3 +1,9 @@
+## 20
+- Bluetooth controllers reconnect when you switch them on, and can pair again from their own pair button, without visiting Bluetooth settings.
+- Paired Bluetooth controllers are allowed to wake CouchOS (if your Bluetooth adapter can listen during sleep).
+- Wired controllers: wake is turned on through every USB hub in between and on the older USB 2 ports. Power → Which controllers can wake CouchOS? shows what works.
+- TV: the wake signal is sent more persistently, CouchOS finds the TV again if its address changed, and the TV page shows whether the last wake worked, with tips.
+
 ## 19
 - Controller lock: a button code at startup and after sleep, for when the kids are around (Console Settings → Controller lock).
 - Photo frame calendar: repeating events (weekly practice, birthdays) now show, including skipped and moved ones.

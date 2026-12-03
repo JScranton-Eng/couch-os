@@ -6,8 +6,11 @@
   couch-os-bt pair MAC         pair, trust and connect (controllers need no PIN)
   couch-os-bt connect MAC
   couch-os-bt remove MAC
+  couch-os-bt fix              root: mark every paired controller trusted (so it can reconnect
+                               on its own) and allowed to wake the PC (unless wake is turned off)
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -53,9 +56,9 @@ def info(mac):
 
 def describe(mac, name):
     i = info(mac)
-    pad = i.get("Icon") == "input-gaming" or any(w in name.lower() for w in PAD_WORDS)
-    return {"mac": mac, "name": i.get("Alias") or name, "controller": pad,
-            "connected": i.get("Connected") == "yes", "paired": i.get("Paired") == "yes"}
+    return {"mac": mac, "name": i.get("Alias") or name, "controller": is_pad(mac, name, i),
+            "connected": i.get("Connected") == "yes", "paired": i.get("Paired") == "yes",
+            "trusted": i.get("Trusted") == "yes", "wake": i.get("WakeAllowed") == "yes"}
 
 
 def scan(seconds):
@@ -68,6 +71,57 @@ def scan(seconds):
     return sorted(result, key=lambda d: (not d["controller"], d["name"].lower()))
 
 
+WAKE_OFF = os.environ.get("COUCHOS_WAKE_OFF", "/etc/couch-os/wake-off")
+
+
+def is_pad(mac, name, i=None):
+    i = i if i is not None else info(mac)
+    return (i.get("Icon") == "input-gaming" or i.get("Appearance", "").lower() in ("0x03c4", "0x03c3")
+            or any(w in name.lower() for w in PAD_WORDS))
+
+
+def object_path(mac):
+    """BlueZ's D-Bus path for a device, e.g. /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"""
+    try:
+        out = subprocess.run(["busctl", "tree", "--list", "org.bluez"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    tail = "dev_" + mac.replace(":", "_")
+    for line in out.split():
+        if line.endswith(tail):
+            return line
+    return None
+
+
+def set_wake(mac, allowed):
+    path = object_path(mac)
+    if not path:
+        return False
+    r = subprocess.run(["busctl", "set-property", "org.bluez", path, "org.bluez.Device1", "WakeAllowed",
+                        "b", "true" if allowed else "false"], capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def fix(mac=None):
+    """Trusted: BlueZ accepts the controller's own reconnects without asking anyone.
+    WakeAllowed: the adapter listens for it during sleep (if the adapter supports that)."""
+    wake = not os.path.exists(WAKE_OFF)
+    done = []
+    for m, name in devices("Paired"):
+        if mac and m != mac:
+            continue
+        i = info(m)
+        if not is_pad(m, name, i):
+            continue
+        if i.get("Trusted") != "yes":
+            btctl("trust", m, timeout=10)
+        if i.get("WakeAllowed") != ("yes" if wake else "no"):
+            set_wake(m, wake)
+        done.append(i.get("Alias") or name)
+    return done
+
+
 def pair(mac):
     power_on()
     for step in (("pair", mac), ("trust", mac), ("connect", mac)):
@@ -78,6 +132,7 @@ def pair(mac):
             ok = info(mac).get("Connected") == "yes"
         if not ok:
             return f"Couldn't {step[0]} it. Put the controller back in pairing mode and try again."
+    fix(mac)
     return None
 
 
@@ -90,6 +145,10 @@ def main(argv):
     if cmd == "paired":
         print(json.dumps(sorted((describe(m, n) for m, n in devices("Paired")),
                                 key=lambda d: (not d["controller"], d["name"].lower()))))
+        return 0
+    if cmd == "fix":
+        for name in fix(argv[2] if len(argv) > 2 and MAC.match(argv[2]) else None):
+            print(f"Ready to reconnect: {name}")
         return 0
     if cmd in ("pair", "connect", "remove") and len(argv) > 2 and MAC.match(argv[2]):
         if cmd == "pair":

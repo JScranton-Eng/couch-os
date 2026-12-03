@@ -123,7 +123,7 @@ def main():
             path = fds[fd]
             pad = pads[path]
             try:
-                events = pad.dev.read()
+                events = list(pad.dev.read())   # read() is a one-pass generator: keep the events
                 if time.monotonic() - last_mark > 5:
                     last_mark = time.monotonic()
                     try:

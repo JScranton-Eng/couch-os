@@ -1,3 +1,6 @@
+## 22
+- Fixed: controller shortcuts (Select + Start, hold Select + B) stopped working in rev 21.
+
 ## 21
 - The screen turns on when a controller wakes CouchOS, and controller buttons keep it from dimming (before, it needed a keyboard press).
 - The TV is woken when CouchOS starts, not just after sleep, and CouchOS keeps trying for 2 minutes at a cold start.

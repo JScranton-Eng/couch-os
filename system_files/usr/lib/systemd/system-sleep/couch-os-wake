@@ -1,10 +1,16 @@
 #!/bin/bash
-# CouchOS: just before sleep, re-apply controller wake settings (covers pads plugged in
-# since boot and controllers paired in Bluetooth settings)
+# CouchOS: just before sleep, re-apply controller wake and power settings (covers pads
+# plugged in since boot and controllers paired in Bluetooth settings); after waking, make
+# sure Bluetooth is on
 case "$1" in
     pre)
         /usr/libexec/couch-os-wake apply
         timeout 10 /usr/libexec/couch-os-bt fix >/dev/null 2>&1 || true
+        ;;
+    post)
+        # Bluetooth back on straight away (some adapters come back switched off or blocked)
+        rfkill unblock bluetooth 2>/dev/null
+        (sleep 2; timeout 10 bluetoothctl power on >/dev/null 2>&1) &
         ;;
 esac
 exit 0

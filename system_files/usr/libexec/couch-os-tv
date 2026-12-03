@@ -5,7 +5,7 @@ Root only (Control Center asks for your password; boot/wake/shutdown run it them
 
   couch-os-tv discover         JSON list of TVs on the network with ADB debugging on
   couch-os-tv setup IP         connect (approve "Always allow" on the TV) and save it
-  couch-os-tv on               wake the TV and switch to CouchOS's HDMI input
+  couch-os-tv on [SECONDS]     wake the TV and switch to CouchOS's HDMI input (keeps trying 60 s)
   couch-os-tv input WHERE      couchos | home (Fire TV home) | hdmi1..hdmi4 | controller
                                (controller = couchos, if that option is on; ignores repeats)
   couch-os-tv off              put the TV to sleep
@@ -294,7 +294,7 @@ def main(argv):
     elif cmd == "setup" and len(argv) > 2:
         return setup(argv[2])
     elif cmd == "on":
-        return on()
+        return on(int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 60)
     elif cmd == "off":
         return off()
     elif cmd == "input" and len(argv) > 2:

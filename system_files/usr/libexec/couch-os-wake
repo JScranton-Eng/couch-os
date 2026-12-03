@@ -51,6 +51,11 @@ targets() {
 case "${1:-status}" in
     apply)
         targets | sort -u | while read -r d; do set_wake "$d" "$mode"; done
+        # keep the Bluetooth adapter, receivers and wired pads (and their hubs) powered: never
+        # let Linux power them down to save energy, awake or asleep
+        targets | while read -r d; do usb_chain "$d"; done | sort -u | while read -r d; do
+            [[ -w $d/power/control ]] && echo on > "$d/power/control"
+        done
         if [[ $mode == enabled ]]; then
             # hubs between the pads and the PC, and the USB controllers themselves
             targets | while read -r d; do usb_chain "$d"; done | sort -u | while read -r d; do set_wake "$d" enabled; done

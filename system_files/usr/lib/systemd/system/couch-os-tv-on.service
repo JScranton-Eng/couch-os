@@ -7,7 +7,8 @@ After=network-online.target
 [Service]
 # runs in the background: startup never waits for the TV (up to a minute if it's unplugged)
 Type=exec
-ExecStart=/usr/libexec/couch-os-tv on
+# at power-on and after sleep; 2 minutes, since at a cold start the TV and the network come up slowly
+ExecStart=/usr/libexec/couch-os-tv on 120
 
 [Install]
 WantedBy=multi-user.target

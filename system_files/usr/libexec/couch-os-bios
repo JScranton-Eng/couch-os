@@ -46,8 +46,9 @@ SETTINGS = [
     {"name": "Enhanced Power Saving Mode", "label": "Deep power saving when off", "rec": "Disabled",
      "note": "Must be off for wake from network and scheduled power-on. Uses about 1 W more "
              "while switched off."},
-    {"name": "Power USB Ports in S4\\S5", "label": "Charge USB while off", "rec": None,
-     "note": "Keep USB ports powered when the PC is off, e.g. to charge controllers."},
+    {"name": "Power USB Ports in S4\\S5", "label": "USB power while off", "rec": "Enabled",
+     "note": "Keeps USB ports powered when the PC is off, so controllers and receivers stay "
+             "charged and ready. (While asleep they stay powered as long as Deep power saving is off.)"},
     # Performance
     {"name": "Turbo Mode", "label": "Turbo Boost (up to 4.0 GHz)", "rec": "Enabled",
      "note": "Lets the CPU speed up to 4.0 GHz when a game needs it."},

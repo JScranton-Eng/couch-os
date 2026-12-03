@@ -16,7 +16,7 @@ Leave the create/enter-code screens: hold B 2 s, press Esc, or wait a minute.
 Forgot it? Hold Select (or Backspace) for 5 seconds and type your account password.
 
 This keeps kids out; it isn't a security barrier against someone with a keyboard
-and time. Settings: Control Center -> Console Settings -> Controller lock.
+and time. Settings: Control Center -> Controllers -> Controller lock.
 """
 import hashlib
 import hmac
@@ -178,12 +178,12 @@ class CodeScreen(QWidget):
         self.pads = pads
         self.setWindowTitle(CAPTION)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
-        self.setStyleSheet("background:#0b0c12; color:#e9ebf5;")
+        self.setStyleSheet("background:#0b1322; color:#e6ecf7;")
         lay = QVBoxLayout(self)
         lay.addStretch(3)
         self.title = QLabel()
         self.hint = QLabel()
-        for w, size, weight, colour in ((self.title, 44, 600, "#e9ebf5"), (self.hint, 22, 400, "#9aa0b8")):
+        for w, size, weight, colour in ((self.title, 44, 600, "#e6ecf7"), (self.hint, 22, 400, "#9fb0cd")):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
             w.setWordWrap(True)
             w.setStyleSheet(f"font-size:{size}px; font-weight:{weight}; color:{colour}; background:transparent;")
@@ -205,7 +205,7 @@ class CodeScreen(QWidget):
         lay.addSpacing(18)
         self.count = QLabel()
         self.status = QLabel()
-        for w, size, colour in ((self.count, 24, "#c7cbe0"), (self.status, 26, "#ff7a90")):
+        for w, size, colour in ((self.count, 24, "#c9d5ea"), (self.status, 26, "#ff7a90")):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
             w.setWordWrap(True)
             w.setStyleSheet(f"font-size:{size}px; font-weight:500; color:{colour}; background:transparent;")
@@ -215,7 +215,7 @@ class CodeScreen(QWidget):
         self.legend = QLabel()
         self.legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.legend.setWordWrap(True)
-        self.legend.setStyleSheet("font-size:22px; color:#c7cbe0; background:#161827; padding:18px;")
+        self.legend.setStyleSheet("font-size:22px; color:#c9d5ea; background:#13203a; padding:18px;")
         lay.addWidget(self.legend)
         pads.pressed.connect(self.on_press)
         pads.released.connect(self.on_release)
@@ -306,11 +306,11 @@ class CodeScreen(QWidget):
             filled = i < len(self.entry)
             last = filled and i == len(self.entry) - 1 and flashing
             text = (SYMBOL[self.entry[i]] if new else "●") if filled else ""
-            border = "#7c5cff" if last else ("#3a3f5c" if filled else "#262a40")
-            fill = "#2a2550" if last else ("#1b1e30" if filled else "transparent")
+            border = "#6f95d6" if last else ("#34507e" if filled else "#1e2e4c")
+            fill = "#1f3562" if last else ("#172440" if filled else "transparent")
             box.setText(text)
             box.setStyleSheet(f"font-size:{40 if len(text) < 2 else 30}px; font-weight:700; border-radius:16px;"
-                              f"border:3px solid {border}; background:{fill}; color:#e9ebf5;")
+                              f"border:3px solid {border}; background:{fill}; color:#e6ecf7;")
         if new:
             n = len(self.entry)
             self.count.setText(f"{n} pressed" + ("" if n >= MIN_LEN else f"  (at least {MIN_LEN})") +
@@ -458,7 +458,7 @@ class CodeScreen(QWidget):
         if ok:
             self.close_screen(True)
             notify("Unlocked with your password",
-                   "Change the controller code in Control Center → Console Settings.")
+                   "Change the controller code in Control Center → Controllers.")
         else:
             self.open(self.mode)
 

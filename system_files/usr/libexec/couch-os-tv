@@ -257,7 +257,7 @@ def mark_switched():
 def switch(where):
     conf = load()
     if not conf:
-        print("No TV set up yet: Control Center → Power → TV power.", file=sys.stderr)
+        print("No TV set up yet: Control Center → TV.", file=sys.stderr)
         return 1
     if where == "controller":
         # a controller turned on: only if the option is on, not right after boot (the TV is
@@ -306,7 +306,7 @@ def restarting():
 
 def main(argv):
     if os.geteuid() != 0 and "COUCHOS_TV_CONF" not in os.environ:
-        print("Needs root: use the Control Center (Power → TV).", file=sys.stderr)
+        print("Needs root: use the Control Center (TV tile).", file=sys.stderr)
         return 1
     cmd = argv[1] if len(argv) > 1 else "status"
     if cmd == "discover":

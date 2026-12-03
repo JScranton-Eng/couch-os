@@ -3,15 +3,15 @@ Description=CouchOS
 Opacity=1
 
 [Background]
-Color=0,0,3
+Color=11,19,34
 [BackgroundIntense]
-Color=0,0,3
+Color=11,19,34
 [Foreground]
 Color=235,238,245
 [ForegroundIntense]
 Color=255,255,255
 [Color0]
-Color=20,20,30
+Color=19,32,58
 [Color0Intense]
 Color=90,95,115
 [Color1]

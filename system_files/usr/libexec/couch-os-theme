@@ -4,7 +4,7 @@
 # unless a newer CouchOS theme version ships (THEME_VERSION).
 set -uo pipefail
 
-THEME_VERSION=1
+THEME_VERSION=2      # 2: lighter navy blue
 STAMP="$HOME/.config/couch-os/theme-v${THEME_VERSION}"
 [[ -f "$STAMP" ]] && exit 0
 

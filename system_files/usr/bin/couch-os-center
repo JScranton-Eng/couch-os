@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QL
                              QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 SHARE = "/usr/share/couch-os/center"
-LOGO = "/usr/share/plymouth/themes/couchos/logo.png"
+LOGO = "/usr/share/couch-os/center/header-logo.png"   # the boot logo without its black backdrop
 FONT_FILE = "/usr/share/fonts/couchos/Fredoka.ttf"
 ACTION = "/usr/libexec/couch-os-action"
 ADMIN = "/usr/libexec/couch-os-admin"
@@ -66,35 +66,35 @@ GAMEBOOST = "/usr/libexec/couch-os-gameboost"
 # Sizes below are for a 1280x720 screen as apps see it (1920x1080 at 150% scale).
 # scaled() multiplies every "px" value to fit the actual screen.
 STYLE = """
-QWidget#root { background: #000003; color: #e8eaf2; }
-QLabel { color: #e8eaf2; }
+QWidget#root { background: #0b1322; color: #e6ecf7; }
+QLabel { color: #e6ecf7; }
 QLabel#title { font-size: 28px; font-weight: 600; }
-QLabel#status { color: #9aa0b8; font-size: 14px; }
-QLabel#hint { color: #6e748a; font-size: 12px; }
+QLabel#status { color: #9fb0cd; font-size: 14px; }
+QLabel#hint { color: #6f81a3; font-size: 12px; }
 QLabel#wxnow { font-size: 28px; font-weight: 600; }
 QToolButton#tile {
-    background: #10101b; border: 2px solid #1c1c2e; border-radius: 16px;
-    color: #e8eaf2; font-size: 15px; padding: 8px;
+    background: #13203a; border: 2px solid #1e2e4c; border-radius: 16px;
+    color: #e6ecf7; font-size: 15px; padding: 8px;
 }
-QToolButton#tile:hover { border-color: #34345a; }
+QToolButton#tile:hover { border-color: #34507e; }
 QToolButton#tile:focus {
-    border: 3px solid #934efb;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #13203a, stop:0.55 #1d1436, stop:1 #2a1a12);
+    border: 3px solid #4f75b8;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #182a4a, stop:0.55 #1f3562, stop:1 #2a4475);
 }
-QDialog { background: #0b0b14; border: 2px solid #934efb; border-radius: 14px; }
+QDialog { background: #0e182b; border: 2px solid #4f75b8; border-radius: 14px; }
 QDialog QLabel { font-size: 18px; }
 QPushButton {
-    background: #1e1e30; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 10px;
+    background: #172440; color: #e6ecf7; border: 2px solid #263a5e; border-radius: 10px;
     font-size: 16px; padding: 10px 26px; min-width: 110px;
 }
-QPushButton:focus { border: 3px solid #19d2ff; background: #22223a; }
+QPushButton:focus { border: 3px solid #8fb0e8; background: #1f3158; }
 QListWidget {
-    background: #10101b; color: #e8eaf2; border: 2px solid #2a2a44; border-radius: 10px;
+    background: #13203a; color: #e6ecf7; border: 2px solid #263a5e; border-radius: 10px;
     font-size: 16px; padding: 6px; outline: none;
 }
 QListWidget::item { padding: 8px 12px; border-radius: 8px; }
-QListWidget::item:selected { background: #934efb; color: white; }
-QLabel#note { color: #9aa0b8; font-size: 13px; }
+QListWidget::item:selected { background: #4f75b8; color: white; }
+QLabel#note { color: #9fb0cd; font-size: 13px; }
 """
 
 S = 1.0  # screen scale, set in main()
@@ -326,7 +326,7 @@ class TextEntry(QDialog):
         self.edit = QLineEdit(value)
         self.edit.setPlaceholderText(placeholder)
         self.edit.setStyleSheet(f"font-size:{px(18)}px; padding:{px(10)}px; border-radius:{px(8)}px;"
-                                "background:#10101b; color:#e8eaf2; border:2px solid #2a2a44;")
+                                "background:#13203a; color:#e6ecf7; border:2px solid #263a5e;")
         self.edit.returnPressed.connect(self.accept)
         lay.addWidget(self.edit)
         row = QHBoxLayout()
@@ -482,7 +482,7 @@ class Center(QWidget):
         titles.addStretch()
         header.addLayout(titles)
         header.addStretch()
-        # Weather, top right (town set in Console Settings → Weather; shared with the photo frame)
+        # Weather, top right (town set in Photo Frame → Weather town; shared with the photo frame)
         wx = QVBoxLayout()
         self.wx_now = QLabel()
         self.wx_now.setObjectName("wxnow")
@@ -501,27 +501,29 @@ class Center(QWidget):
         root.addLayout(header)
 
         self.tiles = []
+        # Rows: everyday · home · games and apps · care. Each tile holds everything about its
+        # subject; Help → Find a setting lists every option and where it lives.
         self.specs = [
-            ("bigpicture", "tv", "Big Picture", self.do_bigpicture),
-            ("update", "update", "Update CouchOS", lambda: run([ACTION, "update"])),
-            ("power", "shutdown", "Power", self.do_power),
-            ("wifi", "wifi", "Wi-Fi & Speed", self.do_network),
+            ("bigpicture", "grid", "Big Picture", self.do_bigpicture),
+            ("tv", "tv", "TV", self.do_tv),
             ("controllers", "gamepad", "Controllers", self.do_controllers),
             ("sound", "speaker", "Sound Output", self.do_sound),
-            ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
+            ("power", "shutdown", "Power", self.do_power),
+            ("wifi", "wifi", "Wi-Fi & Speed", self.do_network),
+            ("phone", "phone", "Phone (KDE Connect)", self.do_phone),
             ("remote", "remote", "Remote Access", self.do_remote),
             ("streaming", "cast", "Game Streaming", self.do_streaming),
-            ("settings", "cog", "Console Settings", self.do_settings),
-            ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
-            ("apps", "package", "Reinstall Apps", self.do_apps),
-            ("rollback", "undo", "Roll Back", self.do_rollback),
-            ("drivers", "chip", "Drivers & GPU", self.do_drivers),
+            ("photoframe", "photo", "Photo Frame", self.do_photoframe),
             ("boost", "gauge", "Game Boost", self.do_boost),
-            ("photoframe", "photo", "Photo Frame", lambda: run(["/usr/bin/couch-os-photoframe"])),
-            ("printers", "printer", "Printers", lambda: run(["systemsettings", "kcm_printer_manager"])),
-            ("bios", "sliders", "BIOS Settings", self.do_bios),
+            ("protonup", "atom", "ProtonUp-Qt", self.do_protonup),
+            ("settings", "cog", "Console Settings", self.do_settings),
+            ("apps", "package", "Reinstall Apps", self.do_apps),
+            ("printers", "printer", "Printers", self.do_printers),
+            ("update", "update", "Update", self.do_update),
             ("health", "heart", "Health & Storage", self.do_health),
-            ("help", "help", "Help & What's New", self.do_help),
+            ("drivers", "chip", "Drivers & GPU", self.do_drivers),
+            ("bios", "sliders", "BIOS Settings", self.do_bios),
+            ("help", "help", "Help", self.do_help),
         ]
         grid = QGridLayout()
         grid.setSpacing(px(14))
@@ -591,19 +593,77 @@ class Center(QWidget):
         lines = [ln[2:].strip() for ln in (section.group(1) if section else "").splitlines()
                  if ln.startswith("- ")] or ["No notes for this version."]
         self.pick(f"What's new in CouchOS rev {rel}", lines,
-                  "Scroll with the D-pad; B or A closes. Full details: Help & What's New → CouchOS guide.",
+                  "Scroll with the D-pad; B or A closes. Full details: Help → CouchOS guide.",
                   width=1100)
         if mark_seen and rel:
             os.makedirs(CFG, exist_ok=True)
             with open(os.path.join(CFG, "seen-release"), "w") as fh:
                 fh.write(rel + "\n")
 
+    def finder(self):
+        """Every option, A to Z, with the tile it lives on. Picking one opens it."""
+        def weather():
+            self.frame_weather((self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {}))
+
+        def calendar():
+            self.frame_calendar((self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {}))
+
+        def lock():
+            st = self.json_out([PADLOCK, "status"]) or {}
+            self.padlock("off" if st.get("enabled") else "on", st)
+        return sorted([
+            ("Batteries of controllers", "Controllers", self.do_controllers),
+            ("BIOS settings", "BIOS Settings", self.do_bios),
+            ("Big Picture watchdog (reopen if Steam closes)", "Console Settings", self.do_settings),
+            ("Bluetooth settings", "Controllers", lambda: run([ACTION, "bluetooth"])),
+            ("Calendar on the photo frame", "Photo Frame", calendar),
+            ("Console mode (log in to Big Picture)", "Console Settings", self.do_console),
+            ("Control Center at startup", "Console Settings", self.do_settings),
+            ("Controller lock and code", "Controllers", lock),
+            ("Controller shortcuts", "Controllers", self.do_shortcut),
+            ("Drive Eraser", "Health & Storage", self.drive_eraser),
+            ("Drive health (and restoring full size)", "Health & Storage", self.drive_health),
+            ("Drivers and firmware", "Drivers & GPU", self.do_drivers),
+            ("Free up space", "Health & Storage", self.free_space),
+            ("Game Boost (sharper, steadier games)", "Game Boost", self.do_boost),
+            ("Game streaming to phones and PCs", "Game Streaming", self.do_streaming),
+            ("GPU monitor", "Drivers & GPU", self.do_gpu),
+            ("Health alerts and monthly clean-up", "Health & Storage", self.do_health),
+            ("Internet speed test", "Wi-Fi & Speed", self.speed_test),
+            ("Pair a controller", "Controllers", self.pair_controller),
+            ("Phone (KDE Connect) and phone buttons", "Phone", self.do_phone),
+            ("Photo frame", "Photo Frame", self.do_photoframe),
+            ("Printers", "Printers", self.do_printers),
+            ("Proton versions", "ProtonUp-Qt", self.do_protonup),
+            ("Reinstall the CouchOS apps", "Reinstall Apps", self.do_apps),
+            ("Remote access and remote desktop", "Remote Access", self.do_remote),
+            ("Roll back an update", "Update", self.do_rollback),
+            ("Sleep, restart, shut down", "Power", self.do_power),
+            ("Sound output", "Sound Output", self.do_sound),
+            ("Start screen (Home or Library)", "Console Settings", self.do_start_screen),
+            ("Support report", "Health & Storage", self.support_report),
+            ("Temperatures and system health", "Health & Storage", self.system_health),
+            ("TV inputs and power", "TV", self.do_tv),
+            ("Update CouchOS", "Update", lambda: run([ACTION, "update"])),
+            ("Wake with a controller", "Controllers", self.toggle_wake),
+            ("Weather town", "Photo Frame", weather),
+            ("What's new", "Help", lambda: self.show_whats_new(mark_seen=True)),
+            ("Which controllers can wake CouchOS", "Controllers", self.wake_check),
+            ("Wi-Fi settings", "Wi-Fi & Speed", lambda: run([ACTION, "wifi"])),
+        ], key=lambda e: e[0].lower())
+
     def do_help(self):
-        c = self.pick("Help & What's New", [f"What's new in rev {self.release() or '?'}",
-                                            "CouchOS guide (opens in Chrome)"], width=640)
+        c = self.pick("Help", ["Find a setting (A to Z)", f"What's new in rev {self.release() or '?'}",
+                               "CouchOS guide (opens in Chrome)"], width=640)
         if c == 0:
-            self.show_whats_new(mark_seen=True)
+            entries = self.finder()
+            k = self.pick("Find a setting", [f"{name}      →  {tile}" for name, tile, _ in entries],
+                          "Every option and the tile it's on. Pick one to open it.", width=900)
+            if k is not None:
+                entries[k][2]()
         elif c == 1:
+            self.show_whats_new(mark_seen=True)
+        elif c == 2:
             run(["xdg-open", HELP_URL])
 
     # ---- status
@@ -854,6 +914,22 @@ class Center(QWidget):
         if self.ask("Re-check and reinstall the default CouchOS apps?", yes="Reinstall"):
             self.admin("apps")
 
+    def do_update(self):
+        c = self.pick("Update", ["Update CouchOS now", "Roll back to the previous version"],
+                      "CouchOS also updates by itself in the background; an update applies at the "
+                      "next restart. Roll back if an update broke something: games and files stay.",
+                      width=700)
+        if c == 0:
+            run([ACTION, "update"])
+        elif c == 1:
+            self.do_rollback()
+
+    def do_phone(self):
+        run(["systemsettings", "kcm_kdeconnect"])
+
+    def do_printers(self):
+        run(["systemsettings", "kcm_printer_manager"])
+
     def do_rollback(self):
         if self.ask("Go back to the previous CouchOS version? Use this if an update broke something. "
                     "Your games and files are not touched.", yes="Roll back"):
@@ -1046,32 +1122,25 @@ class Center(QWidget):
 
     # ---- power
     def do_power(self):
-        wake = not os.path.exists(WAKE_OFF)
-        tv = self.tv_conf()
-        items = ["Sleep", "Restart", "Shut Down", f"Wake with controller:  {'On' if wake else 'Off'}",
-                 f"TV power and inputs:  CouchOS on HDMI {tv.get('hdmi', 1)}" if tv else "TV power and inputs:  set up",
-                 "Which controllers can wake CouchOS?"]
-        note = ("Sleep keeps everything where it is and uses very little power. Wake it with the "
-                "power button, from your phone, or with a controller button when Wake with "
-                "controller is on (works with USB receivers and Bluetooth; some pads can't).")
-        c = self.pick("Power", items, note, width=760)
+        c = self.pick("Power", ["Sleep", "Restart", "Shut Down"],
+                      "Sleep keeps everything where it is and uses very little power. Wake it with "
+                      "the power button, a controller, or your phone. (Controller wake: Controllers.)",
+                      width=640)
         if c == 0:
             run(["systemctl", "suspend"])
         elif c == 1:
             self.do_restart()
         elif c == 2:
             self.do_shutdown()
-        elif c == 4:
-            self.do_tv()
-        elif c == 5:
-            self.wake_check()
-        elif c == 3:
-            ok, _, err = self.admin_sync("Waiting for your password...", "wake-off" if wake else "wake-on")
-            if ok:
-                self.tell("Controllers can now wake CouchOS from sleep." if not wake else
-                          "Controllers won't wake CouchOS from sleep any more.")
-            elif err:
-                self.tell(f"That didn't work: {err}")
+
+    def toggle_wake(self):
+        wake = not os.path.exists(WAKE_OFF)
+        ok, _, err = self.admin_sync("Waiting for your password...", "wake-off" if wake else "wake-on")
+        if ok:
+            self.tell("Controllers can now wake CouchOS from sleep." if not wake else
+                      "Controllers won't wake CouchOS from sleep any more.")
+        elif err:
+            self.tell(f"That didn't work: {err}")
 
     def wake_check(self):
         try:
@@ -1217,25 +1286,15 @@ class Center(QWidget):
     # ---- console settings
     def do_settings(self):
         while True:
-            frame_off = os.path.exists(os.path.join(CFG, "photoframe-off"))
-            mins = (read_text(os.path.join(CFG, "photoframe-minutes")) or "5").strip()
             center_off = os.path.exists(os.path.join(CFG, "center-autostart-off"))
+            watch_on = not os.path.exists(os.path.join(CFG, "steam-watchdog-off"))
             items = [f"Console mode:  {'On' if console_on() else 'Off'}",
                      f"Start screen:  {'Home' if start_home() else 'Library'}",
-                     f"Controller shortcuts (Select+Start, Select+B):  {'On' if shortcut_on() else 'Off'}",
                      f"Control Center at startup:  {'Off' if center_off else 'On'}",
-                     f"Photo frame when idle:  {'Off' if frame_off else f'On, after {mins} min'}"]
-            fi = (self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {})
-            watch_on = not os.path.exists(os.path.join(CFG, "steam-watchdog-off"))
-            items += [f"Weather town:  {fi.get('city') or 'off'}"
-                      + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
-                      f"Photo frame calendar:  {'connected' if fi.get('calendar') else 'off'}",
-                      f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
-            lock = self.json_out([PADLOCK, "status"]) or {}
-            items.append(f"Controller lock at startup and wake:  {'On' if lock.get('enabled') else 'Off'}")
-            if lock.get("enabled"):
-                items.append("Change the controller code")
-            c = self.pick("Console Settings", items, "Pick a setting to switch it.", width=820)
+                     f"Reopen Big Picture if Steam closes:  {'On' if watch_on else 'Off'}"]
+            c = self.pick("Console Settings", items, "How CouchOS starts and behaves. Controller "
+                          "settings are in Controllers, the TV in TV, the slideshow in Photo Frame.",
+                          width=820)
             if c is None:
                 return
             if c == 0:
@@ -1244,30 +1303,45 @@ class Center(QWidget):
             if c == 1:
                 self.do_start_screen()
             elif c == 2:
-                self.do_shortcut()
-            elif c == 3:
                 toggle_flag("center-autostart-off")
-            elif c == 5:
-                self.frame_weather(fi)
-            elif c == 6:
-                self.frame_calendar(fi)
-            elif c == 7:
+            elif c == 3:
                 toggle_flag("steam-watchdog-off")
-            elif c == 8:
-                self.padlock("off" if lock.get("enabled") else "on", lock)
-            elif c == 9:
-                self.padlock("set", lock)
-            elif c == 4:
-                opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
-                k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow "
-                              "when nobody has touched anything for a while.", width=640)
-                if k == 0:
-                    set_flag("photoframe-off", True)
-                elif k:
-                    set_flag("photoframe-off", False)
-                    os.makedirs(CFG, exist_ok=True)
-                    with open(os.path.join(CFG, "photoframe-minutes"), "w") as fh:
-                        fh.write(opts[k].split()[1] + "\n")
+
+    def do_photoframe(self):
+        while True:
+            frame_off = os.path.exists(os.path.join(CFG, "photoframe-off"))
+            mins = (read_text(os.path.join(CFG, "photoframe-minutes")) or "5").strip()
+            fi = (self.json_out([FRAMEINFO, "show"]) or {}).get("settings", {})
+            items = ["Start the photo frame now",
+                     f"Start by itself when idle:  {'Off' if frame_off else f'On, after {mins} min'}",
+                     f"Weather town:  {fi.get('city') or 'off'}" + (f" (°{fi.get('units', 'F')})" if fi.get("city") else ""),
+                     f"Calendar:  {'connected' if fi.get('calendar') else 'off'}"]
+            c = self.pick("Photo Frame", items, "A slideshow of Pictures → Family with the time, "
+                          "weather and your next events. Any button closes it. The weather also "
+                          "shows at the top of this Control Center.", width=760)
+            if c is None:
+                return
+            if c == 0:
+                run(["/usr/bin/couch-os-photoframe"])
+                return
+            if c == 1:
+                self.photoframe_idle()
+            elif c == 2:
+                self.frame_weather(fi)
+            elif c == 3:
+                self.frame_calendar(fi)
+
+    def photoframe_idle(self):
+        opts = ["Off", "After 2 minutes", "After 5 minutes", "After 10 minutes", "After 20 minutes"]
+        k = self.pick("Photo frame when idle", opts, "Shows Pictures → Family as a slideshow when nobody "
+                      "has touched anything for a while (never during a game or a video).", width=640)
+        if k == 0:
+            set_flag("photoframe-off", True)
+        elif k:
+            set_flag("photoframe-off", False)
+            os.makedirs(CFG, exist_ok=True)
+            with open(os.path.join(CFG, "photoframe-minutes"), "w") as fh:
+                fh.write(opts[k].split()[1] + "\n")
 
     def padlock(self, action, lock):
         """Controller lock: turning it off or changing the code needs the current code."""
@@ -1393,32 +1467,56 @@ class Center(QWidget):
 
     # ---- controllers
     def do_controllers(self):
-        paired = self.json_out([BT, "paired"]) or []
-        items = ["Pair a new controller"]
-        for d in paired:
-            items.append(f"{d['name']}" + ("  (connected)" if d["connected"] else ""))
-        items.append("Bluetooth settings (headphones and other devices)")
-        bats = self.json_out([PADBATTERY, "list"]) or []
-        note = ("Batteries:  " + "   ·   ".join(f"{b['name']} {b['text']}" for b in bats) + "\n\n") if bats else ""
-        note += ("Wired and USB-receiver controllers work as soon as they're plugged in. "
-                 "Bluetooth ones need pairing once.")
-        c = self.pick("Controllers", items, note, width=760)
-        if c is None:
-            return
-        if c == 0:
-            self.pair_controller()
-        elif c == len(items) - 1:
-            run([ACTION, "bluetooth"])
-        else:
-            d = paired[c - 1]
-            k = self.pick(d["name"], ["Connect", "Forget this device"], width=560)
-            if k == 0:
-                ok = self.busy(f"Connecting {d['name']}... Turn it on now.",
-                               lambda: subprocess.run([BT, "connect", d["mac"]]).returncode == 0)
-                self.tell("Connected." if ok else "Couldn't connect. Turn the controller on and try again.")
-            elif k == 1 and self.ask(f"Forget {d['name']}? You'd need to pair it again to use it.",
-                                     yes="Forget"):
-                subprocess.run([BT, "remove", d["mac"]], capture_output=True)
+        while True:
+            paired = self.json_out([BT, "paired"]) or []
+            bats = self.json_out([PADBATTERY, "list"]) or []
+            wake = not os.path.exists(WAKE_OFF)
+            lock = self.json_out([PADLOCK, "status"]) or {}
+            items = ["Pair a new controller"]
+            items += [f"{d['name']}" + ("  (connected)" if d["connected"] else "") for d in paired]
+            settings = [("wake", f"Wake CouchOS with a controller:  {'On' if wake else 'Off'}"),
+                        ("check", "Which controllers can wake CouchOS?"),
+                        ("lock", f"Controller lock at startup and wake:  {'On' if lock.get('enabled') else 'Off'}")]
+            if lock.get("enabled"):
+                settings.append(("code", "Change the controller code"))
+            settings += [("shortcut", f"Shortcuts (Select+Start, hold Select+B):  {'On' if shortcut_on() else 'Off'}"),
+                         ("bt", "Bluetooth settings (headphones and other devices)")]
+            items += [label for _, label in settings]
+            note = ("Batteries:  " + "   ·   ".join(f"{b['name']} {b['text']}" for b in bats)) if bats \
+                else "Batteries: none reporting (wired pads don't report one)."
+            note += ("\nWired and USB-receiver controllers work when plugged in; Bluetooth ones pair once. "
+                     "Select+Start opens this Control Center (over a game too); hold Select+B closes a game.")
+            c = self.pick("Controllers", items, note, width=820)
+            if c is None:
+                return
+            if c == 0:
+                self.pair_controller()
+            elif c <= len(paired):
+                self.controller_device(paired[c - 1])
+            else:
+                key = settings[c - 1 - len(paired)][0]
+                if key == "wake":
+                    self.toggle_wake()
+                elif key == "check":
+                    self.wake_check()
+                elif key == "lock":
+                    self.padlock("off" if lock.get("enabled") else "on", lock)
+                elif key == "code":
+                    self.padlock("set", lock)
+                elif key == "shortcut":
+                    self.do_shortcut()
+                elif key == "bt":
+                    run([ACTION, "bluetooth"])
+                    return
+
+    def controller_device(self, d):
+        k = self.pick(d["name"], ["Connect", "Forget this device"], width=560)
+        if k == 0:
+            ok = self.busy(f"Connecting {d['name']}... Turn it on now.",
+                           lambda: subprocess.run([BT, "connect", d["mac"]]).returncode == 0)
+            self.tell("Connected." if ok else "Couldn't connect. Turn the controller on and try again.")
+        elif k == 1 and self.ask(f"Forget {d['name']}? You'd need to pair it again to use it.", yes="Forget"):
+            subprocess.run([BT, "remove", d["mac"]], capture_output=True)
 
     def pair_controller(self):
         if not output(["bluetoothctl", "list"], timeout=5):
@@ -1500,38 +1598,51 @@ class Center(QWidget):
     def do_health(self):
         alerts_on = not os.path.exists(os.path.join(CFG, "health-alerts-off"))
         clean_on = not os.path.exists(os.path.join(CFG, "autoclean-off"))
-        items = ["System health", "Drive health", "Free up space", "Create a support report",
+        items = ["System health (temperatures)", "Drive health", "Free up space", "Drive Eraser",
+                 "Create a support report",
                  f"Health alerts on screen:  {'On' if alerts_on else 'Off'}",
                  f"Monthly auto clean-up:  {'On' if clean_on else 'Off'}"]
-        c = self.pick("Health & Storage", items, "Temperatures, drive condition, clean-up, and a "
-                      "report you can send when something isn't working. Alerts warn about heat, "
-                      "low storage and failing drives.", width=760)
-        if c == 4:
-            toggle_flag("health-alerts-off")
-            return
-        if c == 5:
-            toggle_flag("autoclean-off")
-            return
+        c = self.pick("Health & Storage", items, "Temperatures, drive condition, clean-up, erasing "
+                      "spare drives, and a report you can send when something isn't working.", width=760)
         if c == 0:
-            h = self.busy("Checking...", lambda: self.json_out([HEALTH, "system"], timeout=30)) or {}
-            text = "\n".join(h.get("lines") or ["Couldn't read the sensors."])
-            if h.get("warnings"):
-                text += "\n\n" + "\n".join("⚠ " + w for w in h["warnings"])
-            self.tell(text)
+            self.system_health()
         elif c == 1:
             self.drive_health()
         elif c == 2:
             self.free_space()
         elif c == 3:
-            path = self.busy("Collecting system information (about 20 seconds)...",
-                             lambda: output([HEALTH, "report"], timeout=180))
-            if not path:
-                self.tell("Couldn't create the report.")
-                return
-            self.tell(f"Saved as {os.path.basename(path)} in your Documents folder. To send it, open "
-                      "claude.ai in Chrome on this PC and attach the file. Serial numbers, passwords "
-                      "and tokens are left out.")
-            run(["dolphin", "--select", path])
+            self.drive_eraser()
+        elif c == 4:
+            self.support_report()
+        elif c == 5:
+            toggle_flag("health-alerts-off")
+        elif c == 6:
+            toggle_flag("autoclean-off")
+
+    def system_health(self):
+        h = self.busy("Checking...", lambda: self.json_out([HEALTH, "system"], timeout=30)) or {}
+        text = "\n".join(h.get("lines") or ["Couldn't read the sensors."])
+        if h.get("warnings"):
+            text += "\n\n" + "\n".join("⚠ " + w for w in h["warnings"])
+        self.tell(text)
+
+    def drive_eraser(self):
+        if self.ask("Drive Eraser completely erases a USB stick or spare drive and formats it. It "
+                    "never shows the CouchOS drive. It opens in a terminal: follow the steps there.",
+                    yes="Open Drive Eraser"):
+            run(["konsole", "--separate", "--profile", "/usr/share/konsole/CouchOS.profile", "-e",
+                 "pkexec", "/usr/libexec/couch-os-admin", "erase"])
+
+    def support_report(self):
+        path = self.busy("Collecting system information (about 20 seconds)...",
+                         lambda: output([HEALTH, "report"], timeout=180))
+        if not path:
+            self.tell("Couldn't create the report.")
+            return
+        self.tell(f"Saved as {os.path.basename(path)} in your Documents folder. To send it, open "
+                  "claude.ai in Chrome on this PC and attach the file. Serial numbers, passwords "
+                  "and tokens are left out.")
+        run(["dolphin", "--select", path])
 
     def drive_health(self, fresh=False):
         cache = None if fresh else self.json_from_file(DRIVES_CACHE)
@@ -1589,7 +1700,7 @@ class Center(QWidget):
         elif user and total == 0:
             self.tell("Nothing to clear in your account.")
         if self.ask("Also remove unused app parts, old system logs and update caches? It asks for "
-                    "your password. Your previous CouchOS version is kept for Roll Back.", yes="Clean up"):
+                    "your password. Your previous CouchOS version is kept for Update → Roll back.", yes="Clean up"):
             ok, msg, _ = self.admin_sync("Cleaning up the system (can take a few minutes)...", "clean-system")
             if ok:
                 self.tell(msg)
@@ -1617,7 +1728,7 @@ class Center(QWidget):
             notes.append(line)
         else:
             notes.append("The NVIDIA driver isn't running. Try Update, then restart; if it "
-                         "stays this way, use Roll Back.")
+                         "stays this way, use Update → Roll back.")
         blocked = info.get("blocked")
         if blocked:
             notes.append(f"⚠ {blocked['blocked_at']}: {blocked['message']}")

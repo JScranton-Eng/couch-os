@@ -367,7 +367,7 @@ def clean_system():
                 ["journalctl", "--vacuum-size=300M"],
                 ["rpm-ostree", "cleanup", "--base", "--repomd"]):
         quiet(cmd)
-    print("System clean-up done. Your previous CouchOS version is kept for Roll Back.")
+    print("System clean-up done. Your previous CouchOS version is kept for Update → Roll back.")
     return 0
 
 

@@ -1,5 +1,7 @@
 ## 23
-- No KDE password screen after waking: a controller can get straight back in (use Console Settings → Controller lock if you want a lock).
+- New Control Center layout: a TV tile; everything about controllers (pairing, batteries, wake, controller lock, shortcuts) in Controllers; the slideshow, weather and calendar in Photo Frame; Roll back inside Update; Drive Eraser in Health & Storage. Help → Find a setting lists every option and opens it.
+- New colors: a lighter navy blue.
+- No KDE password screen after waking: a controller can get straight back in (use Controllers → Controller lock if you want a lock).
 - Faster sleep: CouchOS no longer waits for the lock screen or long for the TV before sleeping. Faster startup: nothing waits for the network or reads the BIOS during boot.
 - Bluetooth controllers are recognised by the controller lock and switch the TV to CouchOS when turned on.
 - After the Control Center switches the TV to Fire TV home or another input, any controller button switches it back.

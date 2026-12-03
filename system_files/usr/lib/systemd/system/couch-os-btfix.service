@@ -4,10 +4,9 @@ After=bluetooth.service
 Requires=bluetooth.service
 
 [Service]
-Type=oneshot
-# give the adapter a moment to load its paired devices
-ExecStartPre=/bin/sleep 3
-ExecStart=/usr/libexec/couch-os-bt fix
+# in the background (startup doesn't wait), after the adapter has loaded its paired devices
+Type=exec
+ExecStart=/bin/sh -c 'sleep 3; exec /usr/libexec/couch-os-bt fix'
 
 [Install]
 WantedBy=bluetooth.target

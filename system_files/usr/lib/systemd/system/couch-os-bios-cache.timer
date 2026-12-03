@@ -1,0 +1,9 @@
+[Unit]
+Description=CouchOS: read the BIOS settings for the Control Center, 2 minutes after boot
+# reading every setting takes a few seconds, so it stays out of startup's way
+
+[Timer]
+OnBootSec=2min
+
+[Install]
+WantedBy=timers.target

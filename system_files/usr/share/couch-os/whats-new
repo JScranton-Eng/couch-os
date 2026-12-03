@@ -1,3 +1,17 @@
+## 23
+- No KDE password screen after waking: a controller can get straight back in (use Console Settings → Controller lock if you want a lock).
+- Faster sleep: CouchOS no longer waits for the lock screen or long for the TV before sleeping. Faster startup: nothing waits for the network or reads the BIOS during boot.
+- Bluetooth controllers are recognised by the controller lock and switch the TV to CouchOS when turned on.
+- After the Control Center switches the TV to Fire TV home or another input, any controller button switches it back.
+- In a game, Select + Start brings up the Control Center over it; press again to go back to the game.
+- Controller code screen: each press shows in its own box, with a legend; hold B for 2 seconds (or Esc) to leave.
+- Controllers page shows the battery of newer Bluetooth controllers.
+- Drive health finds a second kind of size lock (DCO) and can undo it, and says when a drive's firmware is reporting the wrong size.
+- Web app tiles use the system's display scaling only, and no longer wait on KDE Wallet (you may need to sign in to a streaming app once).
+- Internet speed test: Control Center → Wi-Fi & Speed.
+- Guest Wi-Fi QR removed.
+- Support report includes boot and sleep timings and what woke the PC.
+
 ## 22
 - Fixed: controller shortcuts (Select + Start, hold Select + B) stopped working in rev 21.
 

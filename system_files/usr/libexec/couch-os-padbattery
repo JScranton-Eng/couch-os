@@ -5,12 +5,14 @@
   couch-os-padbattery watch   keep checking; warn on screen when one gets low
 
 Controllers report batteries through /sys/class/power_supply (Xbox, PlayStation,
-Switch Pro, 8BitDo and others). The PC's own batteries (none on a desktop) and
-mice/keyboards that say they aren't gamepads are left out.
+Switch Pro, 8BitDo and others), or, for newer Bluetooth (LE) controllers such as
+current Xbox pads, through Bluetooth itself (bluetoothctl "Battery Percentage").
+The PC's own batteries (none on a desktop) and mice/keyboards are left out.
 """
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -48,6 +50,43 @@ def batteries():
     return out
 
 
+def btctl(*args):
+    try:
+        return subprocess.run(["bluetoothctl", *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def bluetooth_batteries(seen):
+    """Connected Bluetooth controllers whose battery only Bluetooth knows about."""
+    out = []
+    for line in btctl("devices", "Connected").splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) < 3 or parts[0] != "Device":
+            continue
+        mac, name = parts[1], parts[2]
+        if mac.lower() in seen or name.lower() in seen:
+            continue
+        info = btctl("info", mac)
+        pad = "Icon: input-gaming" in info or any(w in name.lower() for w in PAD_WORDS)
+        m = re.search(r"Battery Percentage:\s*\S+\s*\((\d+)\)", info)
+        if pad and m:
+            out.append({"id": "bt-" + mac, "name": name, "percent": int(m.group(1)), "exact": True,
+                        "charging": False})
+    return out
+
+
+def all_batteries():
+    found = batteries()
+    seen = set()
+    for b in found:
+        seen.add(b["name"].lower())
+        m = re.search(r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})", b["id"].lower())
+        if m:
+            seen.add(m.group(1))
+    return found + bluetooth_batteries(seen)
+
+
 def text(b):
     if b["percent"] is None:
         return "battery level unknown"
@@ -66,7 +105,7 @@ def notify(title, body):
 def watch(interval=120):
     warned = set()
     while True:
-        for b in batteries():
+        for b in all_batteries():
             p = b["percent"]
             if p is None:
                 continue
@@ -81,7 +120,7 @@ def watch(interval=120):
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "list"
     if cmd == "list":
-        print(json.dumps([dict(b, text=text(b)) for b in batteries()]))
+        print(json.dumps([dict(b, text=text(b)) for b in all_batteries()]))
         return 0
     if cmd == "watch":
         watch(int(argv[2]) if len(argv) > 2 and argv[2].isdigit() else 120)

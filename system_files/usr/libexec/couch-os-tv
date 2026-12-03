@@ -33,6 +33,22 @@ KEY_HDMI = {1: 243, 2: 244, 3: 245, 4: 246}   # KEYCODE_TV_INPUT_HDMI_1..4
 KEY_HOME = 3
 LAST_SWITCH = os.environ.get("COUCHOS_TV_LAST", "/run/couch-os/tv-last-switch")
 LAST_WAKE = os.environ.get("COUCHOS_TV_WAKE_LOG", "/var/lib/couch-os/tv-wake.json")
+# exists while CouchOS has switched the TV to something else (Fire TV home, another HDMI):
+# the next controller press switches it back (couch-os-padshortcut)
+AWAY = os.environ.get("COUCHOS_TV_AWAY", "/run/couch-os/tv-away")
+
+
+def set_away(away):
+    try:
+        if away:
+            os.makedirs(os.path.dirname(AWAY), exist_ok=True)
+            with open(AWAY, "w"):
+                pass
+            os.chmod(AWAY, 0o644)
+        elif os.path.exists(AWAY):
+            os.remove(AWAY)
+    except OSError:
+        pass
 
 
 def adb(*args, timeout=15):
@@ -200,6 +216,7 @@ def on(wait=60):
             if key:
                 adb("-s", serial, "shell", "input", "keyevent", str(key))
             log_wake("on", time.time() - start, "address changed" if looked else "")
+            set_away(False)
             print("TV on.")
             return 0
         if not looked and time.time() - start > 20:
@@ -248,8 +265,9 @@ def switch(where):
         if not conf.get("controller_switch", True) or uptime() < 120 or recently_switched(30):
             return 0
         where = "couchos"
-    if where == "couchos":
+    if where == "couchos" or where == f"hdmi{conf.get('hdmi', 1)}":
         mark_switched()
+        set_away(False)
         return on(wait=30)
     serial = target(conf)
     if not connect(serial):
@@ -257,6 +275,7 @@ def switch(where):
         return 1
     if where == "home":
         adb("-s", serial, "shell", "input", "keyevent", str(KEY_HOME))
+        set_away(True)
         print("TV on Fire TV home.")
         return 0
     m = re.fullmatch(r"hdmi([1-4])", where)
@@ -266,6 +285,7 @@ def switch(where):
     adb("-s", serial, "shell", "input", "keyevent", str(KEY_WAKEUP))
     adb("-s", serial, "shell", "input", "keyevent", str(KEY_HDMI[int(m.group(1))]))
     mark_switched()
+    set_away(True)
     print(f"TV on HDMI {m.group(1)}.")
     return 0
 

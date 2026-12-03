@@ -1,16 +1,27 @@
 #!/bin/bash
 # CouchOS: just before sleep, re-apply controller wake and power settings (covers pads
-# plugged in since boot and controllers paired in Bluetooth settings); after waking, make
-# sure Bluetooth is on
+# plugged in since boot and controllers paired in Bluetooth settings); after waking,
+# turn Bluetooth back on, re-apply the settings for pads that reconnected, and note what
+# woke the PC (Health & Storage -> support report).
+LOG=/var/log/couch-os-wake.log
+note() {
+    echo "$(date '+%F %T') $*" >> "$LOG"
+    tail -n 80 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
+}
 case "$1" in
     pre)
         /usr/libexec/couch-os-wake apply
-        timeout 10 /usr/libexec/couch-os-bt fix >/dev/null 2>&1 || true
+        timeout 4 /usr/libexec/couch-os-bt fix >/dev/null 2>&1 || true
+        note "sleep ($2): $(/usr/libexec/couch-os-wake status | grep -c 'can wake the PC') device(s) set to wake it"
         ;;
     post)
-        # Bluetooth back on straight away (some adapters come back switched off or blocked)
+        irq=$(cat /sys/power/pm_wakeup_irq 2>/dev/null)
+        src=""
+        [[ -n $irq ]] && src=$(awk -v i="$irq:" '$1 == i {print $NF}' /proc/interrupts)
+        note "woke ($2): wake interrupt ${irq:-unknown} ${src}"
         rfkill unblock bluetooth 2>/dev/null
-        (sleep 2; timeout 10 bluetoothctl power on >/dev/null 2>&1) &
+        ( sleep 2; timeout 10 bluetoothctl power on >/dev/null 2>&1
+          sleep 3; /usr/libexec/couch-os-wake apply ) &
         ;;
 esac
 exit 0

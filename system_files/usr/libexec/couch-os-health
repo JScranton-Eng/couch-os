@@ -153,6 +153,38 @@ def hidden_area(path):
     return None
 
 
+def dco_max(path):
+    """Real sector count behind a Device Configuration Overlay (a deeper size lock than the
+    protected area; some old PCs and RAID cards set one), if it's bigger than what shows."""
+    m = re.search(r"Real max sectors:\s*(\d+)", out(["hdparm", "--dco-identify", path]))
+    return int(m.group(1)) if m else None
+
+
+def frozen(path):
+    """Drives are 'frozen' by the BIOS at power-on: size changes are refused until a sleep/wake."""
+    info = out(["hdparm", "-I", path])
+    return bool(re.search(r"^\s*frozen", info, re.M)) and not re.search(r"not\s+frozen", info)
+
+
+STANDARD_GB = {120, 128, 240, 250, 256, 480, 500, 512, 960, 1000, 1024, 2000, 2048, 4000, 4096, 8000}
+
+
+def nominal_bytes(model):
+    """Size suggested by the model name (WDS500G2B0A, CT500MX500SSD1, 860 EVO 500GB, SA400S37480G,
+    SSD PLUS 1TB). Only standard drive sizes count, so an odd number never gets a drive called broken."""
+    m = model.upper()
+    found = []
+    for num, unit in re.findall(r"(\d+(?:\.\d+)?)\s?(TB|T|GB|G)(?=[^A-Z]|$|[A-Z0-9])", m):
+        gb = float(num) * (1000 if unit.startswith("T") else 1)
+        found.append(gb)
+        if unit.startswith("G") and len(num) > 3:
+            found.append(float(num[-3:]))           # SA400S37480G -> 480
+            found.append(float(num[-4:]))
+    found += [float(x) for x in re.findall(r"\bCT(\d{3,4})", m)]   # Crucial: CT500MX500SSD1
+    sizes = [g for g in found if g in STANDARD_GB]
+    return max(sizes) * 1e9 if sizes else 0
+
+
 def drive_report(d, system):
     s = smart(d)
     name = " ".join(x for x in ((d.get("vendor") or "").strip().replace("ATA", ""), (d.get("model") or "").strip()) if x) or "Drive"
@@ -184,18 +216,34 @@ def drive_report(d, system):
     if realloc:
         r["lines"].append(f"{realloc} worn-out spots replaced")
     cap = (s.get("user_capacity") or {}).get("bytes")
+    sata = (d.get("tran") or "") not in ("nvme", "usb")
     ha = hidden_area(d["path"]) if (d.get("tran") or "") != "nvme" else None
+    dco = dco_max(d["path"]) if sata else None
+    nominal = nominal_bytes(name)
     if ha:
         hidden = (ha[1] - ha[0]) * 512
         r["lines"].append(f"Shows {human(ha[0] * 512)}, but {human(hidden)} is hidden by a "
                           f"protected area (often left by an old PC). It can be restored.")
         if not r["system"]:
             r["fix_size"] = d["path"]
+    elif dco and dco * 512 - d["size"] > 1e9:
+        r["lines"].append(f"Shows {human(d['size'])}, but the drive is really {human(dco * 512)}: a "
+                          "deeper size lock (DCO) is set, usually by an old PC or RAID card. It can be restored.")
+        if not r["system"]:
+            r["fix_size"] = d["path"]
     elif cap and abs(cap - d["size"]) > 1e9:
         r["lines"].append(f"Reports {human(cap)} to SMART but {human(d['size'])} to Linux.")
-    elif d["size"] < 64e9 and (d.get("tran") or "") != "usb" and not d.get("rota"):
-        r["lines"].append("Smaller than expected? If it's a 500 GB SSD showing this small, the "
-                          "drive itself is reporting the wrong size, which usually means it has failed.")
+    if not r["fix_size"] and (re.search(r"SATAFIRM|SAFE ?MODE|BAD_CTX", name.upper()) or
+                              (nominal and nominal > 4 * d["size"])):
+        r["verdict"] = "Reporting the wrong size: the drive's firmware has likely failed"
+        r["lines"].append((f"Its model suggests about {human(nominal)}, but " if nominal else "") +
+                          f"it reports only {human(d['size'])}, and no size lock was found to undo. "
+                          "SSDs do this when their firmware breaks (a fallback 'safe mode' size). "
+                          "Formatting can't bring the space back; the maker's own tool sometimes can, "
+                          "otherwise it needs replacing (check its warranty).")
+    if r["fix_size"] and frozen(d["path"]):
+        r["lines"].append("The drive is 'frozen' right now, which blocks restoring the size. Put "
+                          "CouchOS to sleep and wake it, then try again.")
     return r
 
 
@@ -208,17 +256,27 @@ def fix_size(path):
     if path in system_disks() or path not in {d["path"] for d in disks()}:
         print("Not allowed on that drive.", file=sys.stderr)
         return 2
-    ha = hidden_area(path)
-    if not ha:
-        print("That drive has no hidden area.", file=sys.stderr)
+    if frozen(path):
+        print("The drive is frozen (the BIOS locks it at power-on). Put CouchOS to sleep, wake "
+              "it, and try again.", file=sys.stderr)
         return 1
-    r = subprocess.run(["hdparm", "--yes-i-know-what-i-am-doing", "-N", f"p{ha[1]}", path],
-                       capture_output=True, text=True)
+    ha = hidden_area(path)
+    size = next(d["size"] for d in disks() if d["path"] == path)
+    if ha:
+        cmd, full = ["hdparm", "--yes-i-know-what-i-am-doing", "-N", f"p{ha[1]}", path], ha[1] * 512
+    else:
+        dco = dco_max(path)
+        if not dco or dco * 512 - size <= 1e9:
+            print("That drive has no hidden area or size lock to undo.", file=sys.stderr)
+            return 1
+        cmd, full = ["hdparm", "--yes-i-know-what-i-am-doing", "--dco-restore", path], dco * 512
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stderr.strip() or "The drive refused.", file=sys.stderr)
         return 1
-    print(f"Done. Shut down fully (or unplug the drive) and back on; it will then show "
-          f"{human(ha[1] * 512)}. Then use Drive Eraser to format it.")
+    print(f"Done. Shut down fully (or unplug the drive) and back on; it should then show "
+          f"{human(full)}. If it still shows less, run Drive health again (there can be a "
+          "second lock). Then use Drive Eraser to format it.")
     return 0
 
 
@@ -336,6 +394,17 @@ def report():
         ("Free space", ["df", "-h", "/var/home", "/sysroot"]),
         ("USB devices", ["lsusb"]),
         ("Controllers wake", ["/usr/libexec/couch-os-wake", "status"]),
+        ("Bluetooth devices", ["/usr/libexec/couch-os-bt", "paired"]),
+        ("Controller batteries", ["/usr/libexec/couch-os-padbattery", "list"]),
+        ("Wake log (what woke the PC)", ["tail", "-n", "40", "/var/log/couch-os-wake.log"]),
+        ("Last TV wake", ["cat", "/var/lib/couch-os/tv-wake.json"]),
+        ("Boot time", ["systemd-analyze"]),
+        ("Slowest boot steps", ["sh", "-c", "systemd-analyze blame --no-pager | head -25"]),
+        ("Boot chain", ["systemd-analyze", "critical-chain", "--no-pager", "graphical.target"]),
+        ("Sleep and wake timing", ["sh", "-c", "journalctl -b --no-pager -o short-precise -g "
+                                   "'PM: suspend entry|PM: suspend exit|Reached target Sleep|System returned "
+                                   "from sleep|Performing sleep operation|nvidia-(suspend|resume)|Freezing user "
+                                   "space|Restarting tasks' | tail -60"]),
         ("Apps", ["flatpak", "list", "--app", "--columns=application,version"]),
         ("Failed services (system)", ["systemctl", "--failed", "--no-pager"]),
         ("Failed services (user)", ["systemctl", "--user", "--failed", "--no-pager"]),

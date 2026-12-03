@@ -1,0 +1,7 @@
+# CouchOS: no KDE lock screen after sleep or when idle. It asks for a typed password,
+# which a controller can't do, and locking first also delays going to sleep.
+# For a lock that works with a controller: Control Center -> Console Settings ->
+# Controller lock. (Meta+L still locks by hand.)
+[Daemon]
+Autolock=false
+LockOnResume=false

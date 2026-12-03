@@ -24,6 +24,23 @@ WATCH = (ecodes.BTN_SELECT, ecodes.BTN_START, ecodes.BTN_EAST)
 # doesn't count controller input)
 ACTIVITY = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "couch-os-pad-activity")
 WAKE_EVERY = 30     # seconds between "someone's here" signals while pads are used
+TV_AWAY = "/run/couch-os/tv-away"     # CouchOS switched the TV elsewhere (couch-os-tv)
+TV_CONF = "/etc/couch-os/tv.json"
+
+
+def tv_back():
+    """A controller press while CouchOS has put the TV on Fire TV home or another input:
+    switch it back (no password: polkit allows this one unit)."""
+    if not os.path.exists(TV_AWAY):
+        return
+    try:
+        import json
+        with open(TV_CONF) as fh:
+            if not json.load(fh).get("controller_switch", True):
+                return
+    except (OSError, ValueError):
+        return
+    quiet(["systemctl", "start", "--no-block", "couch-os-tv-input@couchos.service"])
 
 # KDE only counts keyboard, mouse and touch as activity, so on its own a controller can't
 # turn the screen back on (after sleep, or once it has dimmed). Tell it ourselves.
@@ -111,6 +128,7 @@ def main():
     last_fire = {}
     last_mark = float("-inf")
     last_wake = float("-inf")
+    last_tv = float("-inf")
     threading.Thread(target=watch_resume, daemon=True).start()
     while True:
         now = time.monotonic()
@@ -134,6 +152,9 @@ def main():
                 pressed = any((ev.type == ecodes.EV_KEY and ev.value == 1) or
                               (ev.type == ecodes.EV_ABS and ev.code in (ecodes.ABS_HAT0X, ecodes.ABS_HAT0Y)
                                and ev.value) for ev in events)
+                if pressed and time.monotonic() - last_tv > 10:
+                    last_tv = time.monotonic()
+                    tv_back()
                 if pressed and time.monotonic() - last_wake > WAKE_EVERY:
                     last_wake = time.monotonic()
                     wake_display()

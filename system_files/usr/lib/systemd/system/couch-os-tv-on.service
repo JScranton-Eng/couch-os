@@ -1,8 +1,8 @@
 [Unit]
 Description=CouchOS: turn the TV on and switch to CouchOS
 ConditionPathExists=/etc/couch-os/tv.json
-Wants=network-online.target
-After=network-online.target
+# no network-online wait: that would hold up every boot; the script retries for 2 minutes
+After=NetworkManager.service
 
 [Service]
 # runs in the background: startup never waits for the TV (up to a minute if it's unplugged)

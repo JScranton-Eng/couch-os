@@ -73,7 +73,7 @@ def bpm_exists():
 
 def run_kwin(mode, caption=CAPTION, template=KWIN_TEMPLATE):
     src = (open(template, encoding="utf-8").read()
-           .replace("%MODE%", mode).replace("%CAPTION%", caption))
+           .replace("%MODE%", mode).replace("%CAPTION%", caption).replace("%CENTER%", CENTER_CAPTION))
     fd, path = tempfile.mkstemp(prefix="couchos-bpm-", suffix=".js")
     with os.fdopen(fd, "w") as fh:
         fh.write(src)

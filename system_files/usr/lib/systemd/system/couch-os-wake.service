@@ -1,6 +1,6 @@
 [Unit]
 Description=CouchOS: let controllers wake the PC from sleep
-After=bluetooth.service systemd-udev-settle.service
+After=bluetooth.service
 
 [Service]
 Type=oneshot

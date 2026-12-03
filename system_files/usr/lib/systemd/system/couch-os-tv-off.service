@@ -1,16 +1,15 @@
 [Unit]
 Description=CouchOS: turn the TV off at shut down (if chosen)
 ConditionPathExists=/etc/couch-os/tv.json
-Wants=network-online.target
-# stopped before the network goes down
-After=network-online.target
+# stopped (= TV off) before the network goes down at shutdown, without delaying boot
+After=NetworkManager.service network.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/true
 ExecStop=/usr/libexec/couch-os-tv off-if-enabled
-TimeoutStopSec=20
+TimeoutStopSec=8
 
 [Install]
 WantedBy=multi-user.target

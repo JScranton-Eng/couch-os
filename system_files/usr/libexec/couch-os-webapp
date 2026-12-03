@@ -26,9 +26,14 @@ fi
 PROFILE="$HOME/.var/app/com.google.Chrome/couch-os-webapps/$KEY"
 mkdir -p "$PROFILE"
 
+# --ozone-platform-hint=auto: run natively on Wayland, so pages use the desktop's own
+#   display scaling (Settings -> Display) and nothing else
+# --password-store=basic: keep sign-ins in Chrome's own store. With automatic login KDE
+#   Wallet stays locked, and Chrome would sit waiting for its password prompt.
 exec /usr/bin/flatpak run com.google.Chrome \
     --user-data-dir="$PROFILE" \
     --kiosk --start-fullscreen \
     --no-first-run --no-default-browser-check \
-    --force-device-scale-factor=1.5 \
+    --ozone-platform-hint=auto \
+    --password-store=basic \
     "$URL"

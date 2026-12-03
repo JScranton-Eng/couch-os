@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+"""CouchOS internet speed test (Cloudflare's public speed test service, no account).
+
+  couch-os-speedtest          JSON {connection, ping_ms, down_mbps, up_mbps, verdict}
+
+Downloads for about 8 seconds and uploads for about 6, over several connections at once,
+like the speed test websites do.
+"""
+import http.client
+import json
+import os
+import re
+import ssl
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+BASE = os.environ.get("COUCHOS_SPEED_URL", "https://speed.cloudflare.com")
+STREAMS = 4
+DOWN_SECONDS, UP_SECONDS = 8.0, 6.0
+CHUNK_DOWN = 25_000_000
+CHUNK_UP = 4_000_000
+
+
+def conn():
+    u = urllib.parse.urlparse(BASE)
+    if u.scheme == "https":
+        return http.client.HTTPSConnection(u.netloc, timeout=15, context=ssl.create_default_context())
+    return http.client.HTTPConnection(u.netloc, timeout=15)
+
+
+def path(p):
+    return (urllib.parse.urlparse(BASE).path.rstrip("/") or "") + p
+
+
+def ping():
+    c = conn()
+    times = []
+    try:
+        for _ in range(6):
+            t = time.perf_counter()
+            c.request("GET", path("/__down?bytes=0"))
+            c.getresponse().read()
+            times.append((time.perf_counter() - t) * 1000)
+    finally:
+        c.close()
+    return round(statistics.median(times[1:] or times))     # the first includes the handshake
+
+
+def run_streams(work, seconds):
+    total = [0]
+    lock = threading.Lock()
+    stop = time.perf_counter() + seconds
+
+    def worker():
+        c = conn()
+        try:
+            while time.perf_counter() < stop:
+                n = work(c, stop)
+                with lock:
+                    total[0] += n
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            c.close()
+
+    start = time.perf_counter()
+    threads = [threading.Thread(target=worker) for _ in range(STREAMS)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(seconds + 20)
+    elapsed = max(time.perf_counter() - start, 0.001)
+    return round(total[0] * 8 / elapsed / 1e6, 1)
+
+
+def download(c, stop):
+    c.request("GET", path(f"/__down?bytes={CHUNK_DOWN}"))
+    r = c.getresponse()
+    got = 0
+    while True:
+        block = r.read(65536)
+        if not block:
+            break
+        got += len(block)
+        if time.perf_counter() > stop:      # count what arrived, then stop
+            break
+    if got < CHUNK_DOWN:
+        c.close()                           # unfinished response: the connection can't be reused
+    return got
+
+
+UP_BODY = b"0" * CHUNK_UP
+
+
+def upload(c, stop):
+    c.request("POST", path("/__up"), body=UP_BODY, headers={"Content-Type": "application/octet-stream"})
+    c.getresponse().read()
+    return len(UP_BODY)
+
+
+def connection():
+    def nm(*a):
+        try:
+            return subprocess.run(["nmcli", *a], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    kinds = [line.split(":") for line in nm("-t", "-f", "TYPE,STATE", "device").splitlines()]
+    wired = any(k[0] == "ethernet" and k[1] == "connected" for k in kinds if len(k) > 1)
+    for line in nm("-t", "-f", "ACTIVE,SSID,SIGNAL", "device", "wifi").splitlines():
+        m = re.match(r"yes:(.*):(\d+)$", line)
+        if m and not wired:
+            return f"Wi-Fi \"{m.group(1).replace(chr(92) + ':', ':')}\", signal {m.group(2)}%"
+    return "Network cable" if wired else "Unknown connection"
+
+
+def verdict(down, ping_ms):
+    if down is None:
+        return "Couldn't reach the speed test. Check the internet connection."
+    if down >= 50:
+        text = "Plenty for 4K streaming, game downloads and cloud gaming."
+    elif down >= 25:
+        text = "Good for 4K streaming and cloud gaming."
+    elif down >= 10:
+        text = "Fine for HD streaming; 4K and cloud gaming may stutter."
+    else:
+        text = "Slow: streaming may buffer. A network cable or moving the router closer helps."
+    if ping_ms and ping_ms > 80:
+        text += " The response time is high, so online and cloud games may feel laggy."
+    return text
+
+
+def main():
+    result = {"connection": connection(), "ping_ms": None, "down_mbps": None, "up_mbps": None}
+    try:
+        result["ping_ms"] = ping()
+        result["down_mbps"] = run_streams(download, DOWN_SECONDS)
+        result["up_mbps"] = run_streams(upload, UP_SECONDS)
+    except (OSError, http.client.HTTPException):
+        pass
+    if not result["down_mbps"]:
+        result["down_mbps"] = None
+    result["verdict"] = verdict(result["down_mbps"], result["ping_ms"])
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

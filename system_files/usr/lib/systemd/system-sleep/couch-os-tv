@@ -2,7 +2,8 @@
 # CouchOS: TV on when waking from sleep, off when going to sleep (if set up)
 [ -f /etc/couch-os/tv.json ] || exit 0
 case "$1" in
-    pre)  /usr/libexec/couch-os-tv off-if-enabled >/dev/null 2>&1 ;;
+    # at most 6 seconds: going to sleep never waits long for a slow or unplugged TV
+    pre)  timeout 6 /usr/libexec/couch-os-tv off-if-enabled >/dev/null 2>&1 ;;
     post) systemctl start --no-block couch-os-tv-on.service ;;
 esac
 exit 0

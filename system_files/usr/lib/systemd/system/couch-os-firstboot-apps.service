@@ -1,10 +1,11 @@
 [Unit]
 Description=CouchOS: install default apps from Flathub
-Wants=network-online.target
-After=network-online.target bazzite-flatpak-manager.service
+# no network-online wait (it holds up boot); the script waits for Flathub itself
+After=network.target bazzite-flatpak-manager.service
 
 [Service]
-Type=oneshot
+# runs in the background: startup never waits for app downloads
+Type=exec
 ExecStart=/usr/libexec/couch-os-firstboot-apps
 # No internet yet? Try again in a minute instead of giving up.
 Restart=on-failure

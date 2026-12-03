@@ -23,8 +23,8 @@ import threading
 import time
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QObject, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QFontDatabase, QIcon, QPixmap
 from PyQt6.QtWidgets import (QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                              QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -53,8 +53,8 @@ PADBATTERY = "/usr/libexec/couch-os-padbattery"
 RELEASE = "/usr/share/couch-os/release"
 WHATS_NEW = "/usr/share/couch-os/whats-new"
 KRDP_UNIT = "app-org.kde.krdpserver.service"
-GUESTWIFI = "/usr/libexec/couch-os-guestwifi"
 PADLOCK = "/usr/libexec/couch-os-padlock"
+SPEEDTEST = "/usr/libexec/couch-os-speedtest"
 DRIVES_CACHE = "/var/lib/couch-os/drives.json"
 SUNSHINE_UNITS = ("app-dev.lizardbyte.app.Sunshine.service", "sunshine.service")
 BIOS_CACHE = "/run/couch-os/bios.json"
@@ -309,59 +309,6 @@ class Busy(QDialog):
         pass   # Esc must not close it early
 
 
-class QRDialog(QDialog):
-    """Guest Wi-Fi: a big QR code to scan, plus the name and password."""
-
-    def __init__(self, parent, matrix, ssid, password):
-        super().__init__(parent)
-        self.setModal(True)
-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-        self.matrix = matrix
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(px(36), px(32), px(36), px(32))
-        lay.setSpacing(px(36))
-        self.code = QLabel()
-        self.code.setFixedSize(px(300), px(300))
-        self.code.setPixmap(self.render_qr(px(300)))
-        lay.addWidget(self.code)
-        side = QVBoxLayout()
-        side.setSpacing(px(10))
-        for text, size, mono in (("Guest Wi-Fi", 28, False), ("Point a phone's camera at the code to join.", 16, False),
-                                 ("", 8, False), ("Network", 14, False), (ssid, 22, True),
-                                 ("Password", 14, False), (password or "(none)", 22, True)):
-            lbl = QLabel(text)
-            lbl.setWordWrap(True)
-            lbl.setStyleSheet(f"font-size:{px(size)}px;" + ("font-weight:600;" if size >= 22 else "color:#9aa0b8;" if size <= 16 else ""))
-            lbl.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-            side.addWidget(lbl)
-        side.addStretch()
-        self.ok = QPushButton("Done")
-        self.ok.clicked.connect(self.accept)
-        side.addWidget(self.ok, alignment=Qt.AlignmentFlag.AlignRight)
-        lay.addLayout(side)
-        self.ok.setFocus()
-
-    def render_qr(self, size):
-        pix = QPixmap(size, size)
-        pix.fill(QColor("white"))
-        n = len(self.matrix)
-        if n:
-            cell = size / n
-            p = QPainter(pix)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("black"))
-            for y, row in enumerate(self.matrix):
-                for x, on in enumerate(row):
-                    if on:
-                        p.drawRect(QRectF(x * cell, y * cell, cell + 0.6, cell + 0.6))
-            p.end()
-        return pix
-
-    def handle(self, action):
-        if action in ("select", "back"):
-            self.accept()
-
-
 class TextEntry(QDialog):
     """Typed answer: keyboard, the Steam keyboard (Steam + X) or a phone via KDE Connect."""
 
@@ -558,7 +505,7 @@ class Center(QWidget):
             ("bigpicture", "tv", "Big Picture", self.do_bigpicture),
             ("update", "update", "Update CouchOS", lambda: run([ACTION, "update"])),
             ("power", "shutdown", "Power", self.do_power),
-            ("wifi", "wifi", "Wi-Fi", self.do_wifi),
+            ("wifi", "wifi", "Wi-Fi & Speed", self.do_network),
             ("controllers", "gamepad", "Controllers", self.do_controllers),
             ("sound", "speaker", "Sound Output", self.do_sound),
             ("phone", "phone", "Phone (KDE Connect)", lambda: run(["systemsettings", "kcm_kdeconnect"])),
@@ -1381,62 +1328,25 @@ class Center(QWidget):
         elif k == 1:
             subprocess.run([FRAMEINFO, "clear-calendar"], capture_output=True, timeout=60)
 
-    # ---- Wi-Fi and guest QR code
-    def do_wifi(self):
-        c = self.pick("Wi-Fi", ["Show guest Wi-Fi QR code", "Choose the network guests see",
-                                "Wi-Fi settings"],
-                      "The QR code lets guests join your Wi-Fi by pointing their phone's camera at the TV.",
-                      width=640)
+    # ---- network
+    def do_network(self):
+        c = self.pick("Wi-Fi & Speed", ["Internet speed test", "Wi-Fi settings"],
+                      "The speed test takes about 15 seconds and shows whether your connection is "
+                      "fast enough for 4K streaming and cloud gaming.", width=640)
         if c == 0:
-            self.show_guest_qr()
+            self.speed_test()
         elif c == 1:
-            self.set_guest_network()
-        elif c == 2:
             run([ACTION, "wifi"])
 
-    def show_guest_qr(self):
-        d = self.busy("Getting the Wi-Fi details...", lambda: self.json_out([GUESTWIFI, "show"], timeout=20)) or {}
-        if d.get("locked"):
-            if not self.ask(f"CouchOS couldn't read the password for {d['ssid']}. Type it once and "
-                            "it will be remembered for the QR code?", yes="Type it"):
-                return
-            self.set_guest_network(d["ssid"])
-            d = self.json_out([GUESTWIFI, "show"], timeout=20) or {}
-            if d.get("locked") or d.get("source") != "saved":
-                return
-        if not d.get("ssid"):
-            if self.ask("CouchOS isn't on Wi-Fi (or couldn't read the password). Type the network "
-                        "guests should join?", yes="Type it"):
-                self.set_guest_network()
-                d = self.json_out([GUESTWIFI, "show"], timeout=20) or {}
-            if not d.get("ssid"):
-                return
-        if not d.get("qr"):
-            self.tell(f"Network: {d['ssid']}\nPassword: {d.get('password') or '(none)'}\n\n"
-                      "(The QR code part is missing from this build.)")
+    def speed_test(self):
+        r = self.busy("Testing your internet speed (about 15 seconds)...",
+                      lambda: self.json_out([SPEEDTEST], timeout=90)) or {}
+        if r.get("down_mbps") is None:
+            self.tell(r.get("verdict") or "Couldn't run the speed test.")
             return
-        self.dialog = QRDialog(self, d["qr"], d["ssid"], d.get("password", ""))
-        try:
-            self.dialog.exec()
-        finally:
-            self.dialog = None
-            self.tiles[self.index].setFocus()
-
-    def set_guest_network(self, ssid_hint=""):
-        ssid = self.enter_text("Which Wi-Fi should guests join? A router's guest network is best.\n"
-                               "Leave it empty to show the network CouchOS is connected to.",
-                               ssid_hint, "Network name")
-        if ssid is None:
-            return
-        if not ssid:
-            subprocess.run([GUESTWIFI, "clear"], capture_output=True)
-            return
-        pw = self.enter_text(f"Password for {ssid} (leave empty for an open network).", "", "Password")
-        if pw is None:
-            return
-        subprocess.run([GUESTWIFI, "set", ssid, pw], capture_output=True)
-        self.tell(f"Guests will see {ssid}. To go back to the network CouchOS is on, choose this again "
-                  "and leave the name empty.")
+        self.tell(f"Download:  {r['down_mbps']} Mbps\nUpload:  {r.get('up_mbps') or '?'} Mbps\n"
+                  f"Response time:  {r.get('ping_ms', '?')} ms\nConnection:  {r.get('connection', '')}"
+                  f"\n\n{r.get('verdict', '')}")
 
     # ---- remote access
     def do_remote(self):

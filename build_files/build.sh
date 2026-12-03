@@ -35,8 +35,8 @@ chmod 0755 \
     /usr/libexec/couch-os-padbattery \
     /usr/libexec/couch-os-steamwatch \
     /usr/libexec/couch-os-healthwatch \
-    /usr/libexec/couch-os-guestwifi \
     /usr/libexec/couch-os-padlock \
+    /usr/libexec/couch-os-speedtest \
     /usr/lib/systemd/system-sleep/couch-os-wake \
     /usr/lib/systemd/system-sleep/couch-os-tv
 
@@ -74,8 +74,6 @@ PYTHONPATH=/usr/lib/couch-os/python python3 -c "import recurring_ical_events, x_
 python3 /ctx/bluetooth-settings.py /etc/bluetooth/main.conf
 # Remote desktop help (Plasma's RDP server)
 dnf5 install -y --skip-unavailable krdp
-# Guest Wi-Fi QR code on the TV
-dnf5 install -y --skip-unavailable python3-qrcode
 python3 -c "from PyQt6 import QtWidgets"
 
 ### 4. Default web browser: Google Chrome (installed on first boot from Flathub)
@@ -188,7 +186,7 @@ systemctl enable couch-os-firstboot-apps.service
 # Logs the main user in automatically so the box boots straight to Steam
 systemctl enable couch-os-autologin.service
 # Reads the BIOS settings at boot so the Control Center can show them (Lenovo only)
-systemctl enable couch-os-bios-cache.service
+systemctl enable couch-os-bios-cache.timer
 # Blocks updates whose NVIDIA driver can't run this GPU (590+ dropped Maxwell/Pascal)
 systemctl enable couch-os-driver-guard.path
 # Lets controllers and their receivers wake the PC from sleep

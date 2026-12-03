@@ -12,6 +12,7 @@ Off until you turn it on in the Control Center.
 
 Code: 4-8 presses of the D-pad, A, B, X, Y, LB or RB. On a keyboard: arrows, the
 letters A B X Y, Q (LB) and E (RB); Enter = Start, Backspace = Select.
+Leave the create/enter-code screens: hold B 2 s, press Esc, or wait a minute.
 Forgot it? Hold Select (or Backspace) for 5 seconds and type your account password.
 
 This keeps kids out; it isn't a security barrier against someone with a keyboard
@@ -32,7 +33,7 @@ import time
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QGuiApplication, QKeyEvent
-from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "couch-os")
 CFG = os.path.join(CFG_DIR, "padlock.json")
@@ -46,6 +47,8 @@ KWIN_NAME = "couchos-padlock"
 MIN_LEN, MAX_LEN = 4, 8
 TRIES, COOLDOWN = 5, 30          # wrong codes before a wait, and the wait in seconds
 FORGOT_HOLD = 5.0                # seconds holding Select to use the account password
+CANCEL_HOLD = 2.0                # seconds holding B to leave the create/enter-code screens
+IDLE_CANCEL = 60.0               # those screens close by themselves after a minute untouched
 SYMBOL = {"up": "↑", "down": "↓", "left": "←", "right": "→", "A": "A", "B": "B", "X": "X", "Y": "Y",
           "LB": "LB", "RB": "RB"}
 
@@ -106,8 +109,10 @@ class Pads(QObject):
 
     @staticmethod
     def virtual(path):
+        """Steam's copies of controllers are uinput devices (/devices/virtual/input/...).
+        Bluetooth controllers can also sit under /devices/virtual (/misc/uhid/...): those are real."""
         node = os.path.basename(path)
-        return "/devices/virtual/" in os.path.realpath(f"/sys/class/input/{node}/device")
+        return "/devices/virtual/input/" in os.path.realpath(f"/sys/class/input/{node}/device")
 
     def set_grab(self, on):
         self.grab = on
@@ -177,38 +182,64 @@ class CodeScreen(QWidget):
         lay = QVBoxLayout(self)
         lay.addStretch(3)
         self.title = QLabel()
-        self.dots = QLabel()
         self.hint = QLabel()
-        self.status = QLabel()
-        for w, size, weight in ((self.title, 40, 600), (self.dots, 54, 600), (self.hint, 20, 400),
-                                (self.status, 22, 500)):
+        for w, size, weight, colour in ((self.title, 44, 600, "#e9ebf5"), (self.hint, 22, 400, "#9aa0b8")):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
             w.setWordWrap(True)
-            w.setStyleSheet(f"font-size:{size}px; font-weight:{weight}; background:transparent;")
+            w.setStyleSheet(f"font-size:{size}px; font-weight:{weight}; color:{colour}; background:transparent;")
             lay.addWidget(w)
-            lay.addSpacing(18)
-        self.status.setStyleSheet(self.status.styleSheet() + "color:#ff7a90;")
+            lay.addSpacing(14)
+        lay.addSpacing(16)
+        # one box per press: you can see each button land
+        row = QHBoxLayout()
+        row.addStretch()
+        self.slots = []
+        for _ in range(MAX_LEN):
+            box = QLabel()
+            box.setFixedSize(96, 96)
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            row.addWidget(box)
+            self.slots.append(box)
+        row.addStretch()
+        lay.addLayout(row)
+        lay.addSpacing(18)
+        self.count = QLabel()
+        self.status = QLabel()
+        for w, size, colour in ((self.count, 24, "#c7cbe0"), (self.status, 26, "#ff7a90")):
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            w.setWordWrap(True)
+            w.setStyleSheet(f"font-size:{size}px; font-weight:500; color:{colour}; background:transparent;")
+            lay.addWidget(w)
+            lay.addSpacing(10)
         lay.addStretch(4)
-        self.foot = QLabel("Forgot the code? Hold Select for 5 seconds.")
-        self.foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.foot.setStyleSheet("font-size:15px; color:#6e748a; background:transparent;")
-        lay.addWidget(self.foot)
+        self.legend = QLabel()
+        self.legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.legend.setWordWrap(True)
+        self.legend.setStyleSheet("font-size:22px; color:#c7cbe0; background:#161827; padding:18px;")
+        lay.addWidget(self.legend)
         pads.pressed.connect(self.on_press)
         pads.released.connect(self.on_release)
         self.entry, self.mode, self.first, self.fails, self.wait_until = [], None, None, 0, 0.0
-        self.select_since = None
-        self.hold = QTimer(self, interval=200)
+        self.select_since = self.b_since = None
+        self.flash_at = 0.0
+        self.last_input = time.monotonic()
+        self.hold = QTimer(self, interval=150)
         self.hold.timeout.connect(self.check_hold)
         self.cool = QTimer(self, interval=1000)
         self.cool.timeout.connect(self.refresh)
+        self.unflash = QTimer(self, singleShot=True, interval=350)
+        self.unflash.timeout.connect(self.refresh)
         self.kwin_loaded = False
 
     # -- showing
     def open(self, mode):
         self.mode, self.entry, self.first = mode, [], None
+        self.select_since = self.b_since = None
+        self.last_input = time.monotonic()
         self.status.setText("")
         self.refresh()
         self.pads.set_grab(True)
+        self.hold.start()
         self.showFullScreen()
         self.raise_()
         self.activateWindow()
@@ -260,19 +291,38 @@ class CodeScreen(QWidget):
     # -- text
     def refresh(self):
         cfg = load()
-        n = cfg.get("length", MAX_LEN)
-        if self.mode == "new":
-            self.title.setText("Choose a controller code" if self.first is None else "Enter it again")
-            self.hint.setText(f"{MIN_LEN}-{MAX_LEN} presses of the D-pad, A, B, X, Y, LB or RB, "
-                              "then press Start.  Select deletes.")
-            self.dots.setText("  ".join(SYMBOL[b] for b in self.entry) or " ")
-            self.foot.setText("Press B with nothing entered to cancel." if not self.entry else "")
+        new = self.mode == "new"
+        need = MAX_LEN if new else cfg.get("length", MAX_LEN)
+        if new:
+            self.title.setText("Create a controller code" if self.first is None else "Enter the same code again")
+            self.hint.setText(f"Press {MIN_LEN} to {MAX_LEN} buttons: D-pad, A, B, X, Y, LB or RB."
+                              if self.first is None else "This checks for typos.")
         else:
             self.title.setText("CouchOS is locked" if self.mode == "unlock" else "Enter the controller code")
-            self.dots.setText("  ".join("●" if i < len(self.entry) else "○" for i in range(n)))
-            self.hint.setText("Enter the code with the D-pad and buttons.")
-            self.foot.setText("Forgot the code? Hold Select for 5 seconds." if self.mode == "unlock"
-                              else "Press Start with nothing entered to cancel.")
+            self.hint.setText("Enter your code with the D-pad and buttons.")
+        flashing = time.monotonic() - self.flash_at < 0.35
+        for i, box in enumerate(self.slots):
+            box.setVisible(i < need)
+            filled = i < len(self.entry)
+            last = filled and i == len(self.entry) - 1 and flashing
+            text = (SYMBOL[self.entry[i]] if new else "●") if filled else ""
+            border = "#7c5cff" if last else ("#3a3f5c" if filled else "#262a40")
+            fill = "#2a2550" if last else ("#1b1e30" if filled else "transparent")
+            box.setText(text)
+            box.setStyleSheet(f"font-size:{40 if len(text) < 2 else 30}px; font-weight:700; border-radius:16px;"
+                              f"border:3px solid {border}; background:{fill}; color:#e9ebf5;")
+        if new:
+            n = len(self.entry)
+            self.count.setText(f"{n} pressed" + ("" if n >= MIN_LEN else f"  (at least {MIN_LEN})") +
+                               ("   ·   press Start when done" if n >= MIN_LEN else ""))
+        else:
+            self.count.setText(f"{len(self.entry)} of {need}")
+        if self.mode == "unlock":
+            self.legend.setText("Select: delete      ·      Forgot the code? Hold Select for 5 seconds")
+        elif new:
+            self.legend.setText("Start: done      ·      Select: delete      ·      Hold B for 2 seconds: cancel")
+        else:
+            self.legend.setText("Select: delete      ·      Hold B for 2 seconds: cancel")
         left = int(self.wait_until - time.monotonic())
         if left > 0:
             self.status.setText(f"Too many tries. Wait {left} s.")
@@ -286,26 +336,32 @@ class CodeScreen(QWidget):
         k = ev.key()
         if ev.isAutoRepeat():      # a held key counts once (holding Backspace = holding Select)
             return
+        if k == Qt.Key.Key_Escape and self.mode != "unlock":
+            self.close_screen(False)
+            return
         m = {Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down", Qt.Key.Key_Left: "left", Qt.Key.Key_Right: "right",
              Qt.Key.Key_A: "A", Qt.Key.Key_B: "B", Qt.Key.Key_X: "X", Qt.Key.Key_Y: "Y", Qt.Key.Key_Q: "LB",
              Qt.Key.Key_E: "RB", Qt.Key.Key_Return: "start", Qt.Key.Key_Enter: "start",
-             Qt.Key.Key_Backspace: "select", Qt.Key.Key_Escape: "B"}
+             Qt.Key.Key_Backspace: "select"}
         if k in m:
             self.on_press(m[k])
 
     def keyReleaseEvent(self, ev: QKeyEvent):
-        if ev.key() == Qt.Key.Key_Backspace and not ev.isAutoRepeat():
+        if ev.isAutoRepeat():
+            return
+        if ev.key() == Qt.Key.Key_Backspace:
             self.on_release("select")
+        elif ev.key() == Qt.Key.Key_B:
+            self.on_release("B")
 
     def on_release(self, button):
         if button == "select":
             self.select_since = None
-            self.hold.stop()
+        elif button == "B":
+            self.b_since = None
 
-    def on_press(self, button):
-        if not self.isVisible():
-            return
-        # the lock owns the controllers while it shows, so it has to wake the screen itself
+    def wake_screen(self):
+        """The lock owns the controllers while it shows, so it has to wake the screen itself."""
         if time.monotonic() - getattr(self, "last_wake", -1e9) > 20:
             self.last_wake = time.monotonic()
             for cmd in (["kscreen-doctor", "--dpms", "on"],
@@ -316,28 +372,32 @@ class CodeScreen(QWidget):
                     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError:
                     pass
+
+    def on_press(self, button):
+        if not self.isVisible():
+            return
+        self.wake_screen()
+        self.last_input = time.monotonic()
         if time.monotonic() < self.wait_until:
             return
         if button == "select":
             if self.entry:
                 self.entry.pop()
                 self.refresh()
-            elif self.mode == "unlock":
+            if self.mode == "unlock":
                 self.select_since = time.monotonic()
-                self.hold.start()
             return
         if button == "start":
             if self.mode == "new":
                 self.finish_new()
-            elif not self.entry and self.mode == "verify":
-                self.close_screen(False)
             return
-        if button == "B" and self.mode == "new" and not self.entry:
-            self.close_screen(False)
-            return
+        if button == "B":
+            self.b_since = time.monotonic()      # held 2 s = cancel (not on the lock screen)
         if len(self.entry) >= MAX_LEN:
             return
         self.entry.append(button)
+        self.flash_at = time.monotonic()
+        self.unflash.start()
         self.status.setText("")
         if self.mode != "new" and len(self.entry) >= load().get("length", MAX_LEN):
             self.try_code()
@@ -378,10 +438,16 @@ class CodeScreen(QWidget):
         self.refresh()
 
     def check_hold(self):
-        if self.select_since and time.monotonic() - self.select_since >= FORGOT_HOLD:
-            self.select_since = None
-            self.hold.stop()
-            self.use_password()
+        now = time.monotonic()
+        if self.mode == "unlock":
+            if self.select_since and now - self.select_since >= FORGOT_HOLD:
+                self.select_since = None
+                self.use_password()
+            return
+        if self.b_since and now - self.b_since >= CANCEL_HOLD:
+            self.close_screen(False)
+        elif now - self.last_input >= IDLE_CANCEL:
+            self.close_screen(False)
 
     def use_password(self):
         """Account password instead: the password box has to be on top, so step aside for it."""

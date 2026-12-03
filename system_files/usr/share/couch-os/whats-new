@@ -1,4 +1,5 @@
 ## 21
+- The screen turns on when a controller wakes CouchOS, and controller buttons keep it from dimming (before, it needed a keyboard press).
 - The TV is woken when CouchOS starts, not just after sleep, and CouchOS keeps trying for 2 minutes at a cold start.
 - Bluetooth and USB stay powered while CouchOS sleeps (no power saving on the Bluetooth adapter, receivers or controllers), and Bluetooth is switched back on after waking.
 - CouchOS itself can be switched on over the network (Wake-on-LAN, e.g. from Moonlight on your phone) from sleep or off, with BIOS Settings → Wake from network on.
